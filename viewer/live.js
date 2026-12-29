@@ -1,3 +1,4 @@
+import {setupExport} from './export.mjs'
 import {rotor} from './motion.mjs'
 import {componentColors} from './appearance.mjs'
 import * as T from 'three'
@@ -45,7 +46,10 @@ function anchor(pick){
  const root=parts.get(pick.ref.split('/')[2])
  return new T.Vector3().fromArray(pick.localMm).applyMatrix4(root.matrixWorld)
 }
+let printable=[]
+setupExport(api,()=>({edit:viewed,title:rows.find(x=>x.v===viewed).title,names:printable}))
 function display(model,v,keepView){
+ printable=Object.keys(model.instances).filter(id=>model.instances[id].printable!==false)
  pause();drives=[];elapsed=0;play.hidden=!model.motion
  colors=componentColors(model,colors)
  parts.clear()
@@ -478,7 +482,7 @@ versions.onclick=()=>{
  menu.hidden=!menu.hidden
  versions.setAttribute('aria-expanded',String(!menu.hidden))
 }
-onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing){if(!menu.hidden)closeMenu();else choose(null,false,true)}}
+onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing&&!$('#exportDialog').open){if(!menu.hidden)closeMenu();else choose(null,false,true)}}
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('header'))closeMenu()})
 async function api(route,data={}){
  const resp=await fetch('/'+route,{method:'POST',headers:{'X-Panel':panel,'Content-Type':'application/json'},body:JSON.stringify(data)})

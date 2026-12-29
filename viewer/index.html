@@ -52,10 +52,23 @@ section form button{width:auto;background:#106e68;color:white}section form butto
 #review{pointer-events:auto;background:white;box-shadow:0 3px 16px #1233;border-radius:12px;padding:4px 5px 4px 14px;display:flex;align-items:center;gap:8px;max-width:min(440px,100%);font-size:13px;line-height:1.45}
 #review span{overflow-wrap:anywhere;white-space:pre-wrap;max-height:20vh;overflow:auto}
 #review button{font-size:18px}
+#exportDialog{color:inherit;width:min(350px,94vw);border:1px solid #ccdbe1;border-radius:16px;padding:18px;box-shadow:0 14px 48px #16324430;overflow-wrap:anywhere}
+#exportDialog::backdrop{background:#14273836}
+#exportDialog h2{font-size:17px}
+#exportDialog fieldset{border:0;margin:14px 0 0;padding:0;min-width:0}
+#exportDialog .line{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#exportDialog select{font:inherit;color:inherit;background:#edf3f6;border:0;border-radius:8px;padding:7px}
+#exportParts{margin-top:8px;max-height:32vh;overflow:auto;border-block:1px solid #e1e9ed}
+#exportParts label{display:flex;align-items:center;gap:8px;padding:8px 0;cursor:pointer}
+#exportParts input{accent-color:#0a766e;flex-shrink:0}
+#exportDialog p{font-size:13px;color:#506878;line-height:1.5}
+#exportDialog [role=status]:empty{display:none}
+#exportDialog button.primary{background:#0c736c}
+#toggleParts{font-size:13px;color:#0c736c}
 </style>
 <header><div><b>Model View</b><small>Local workspace</small></div>
 <button hidden id="versions" aria-expanded="false">Versions</button>
-<nav hidden><button hidden id="play" title="Play motion" aria-label="Play motion">▶</button><button id="center" title="Center model" aria-label="Center model"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" style="vertical-align:middle"><circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg></button><button id="undo" title="Undo edit" aria-label="Undo edit">↶</button><button id="redo" title="Redo edit" aria-label="Redo edit">↷</button></nav>
+<nav hidden><button hidden id="play" title="Play motion" aria-label="Play motion">▶</button><button id="center" title="Center model" aria-label="Center model"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" style="vertical-align:middle"><circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg></button><button id="undo" title="Undo edit" aria-label="Undo edit">↶</button><button id="redo" title="Redo edit" aria-label="Redo edit">↷</button><button id="export" aria-label="Export parts" title="Export parts"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></button></nav>
 <section hidden aria-label="Version history"></section></header>
 <main hidden><h2>Start a model in this chat</h2><p>Attach the model context, then describe what you want. The first draft will appear here.</p><button class="primary" id="start">Add model to draft</button><small id="status"></small></main>
 <div id="marks"></div><footer><div id="review" hidden><span></span><button aria-label="Close annotation">×</button></div><button hidden id="showAll"><span></span>Show all</button><div id="message" role="status"></div>
@@ -69,4 +82,14 @@ section form button{width:auto;background:#106e68;color:white}section form butto
 <textarea rows="2" id="comment" aria-label="Annotation" placeholder="What should change here?" maxlength="1200"></textarea>
 <div class="row"><button id="clear">Cancel</button><button id="copy" class="primary">Add note</button></div>
 </aside>
+<dialog id="exportDialog" aria-labelledby="exportTitle">
+<h2 id="exportTitle">Export parts</h2><small></small>
+<fieldset>
+<div class="line"><select aria-label="File format"><option value="3mf">3MF</option><option value="stl">STL</option></select><button id="toggleParts">Clear all</button></div>
+<div id="exportParts"></div>
+<p>Parts keep their orientation and sit separately at bed level. Check orientation, bed fit and supports in your slicer.</p>
+</fieldset>
+<p role="status"></p>
+<div class="line"><button id="cancelExport">Cancel</button><button class="primary">Save 3MF</button></div>
+</dialog>
 <script src="/app.js"></script></html>

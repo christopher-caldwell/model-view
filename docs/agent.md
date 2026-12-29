@@ -45,7 +45,11 @@ Read the overall message and all snapshots. Apply each comment to its own picks.
 
 A ref contains the model UUID, internal edit, instance and optional surface. Scope is face, feature, part or assembly. For a feature use selection.id, faces, parent, ancestors, dimensions and any constraints together. The clicked surface is an anchor. The requested scope may contain many surfaces. Preserve adjacent geometry, especially shared walls and interfaces. Check localMm against the CAD surface and use assemblyMm and camera axes right and towardViewer for spatial context. Mesh points are approximate.
 
-## Export
+## Slicer files
+
+On request, use `export N --format 3mf` or `export N --format stl`. Repeat `--part ID` to limit output to whole instances. Mark reference objects with `"printable": false` on their instances when authoring the scene. Verify the receipt against the requested edit and part IDs. Distinguish a geometry export from slicer validation and physical fit. See [export limits](integration.md#exporting-parts).
+
+## Producing the viewer scene
 
 See examples/bearing_mount.py and backend/export_scene.py in the repository. Put the backend directory on PYTHONPATH. Run a trusted single-file build123d source with a fresh scene JSON destination as its only argument. Units are mm. Instance yaw is degrees around Z. Bake other rotations into source.
 

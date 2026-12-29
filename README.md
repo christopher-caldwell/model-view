@@ -22,6 +22,18 @@ python3 backend/model.py --store output/demo --model "$MODEL" open
 
 Drag to orbit, scroll to zoom, Shift-drag to pan and hover to identify a part. Stop the local server with Ctrl+C. Save the model ID to reopen it later. Running `init` without an ID starts another design.
 
+## Export parts
+
+Choose **Export parts** in the toolbar and check the parts you want from the displayed edit. The viewer saves to `~/Downloads/Model View`. A 3MF contains separate named objects. STL gives you one file per part, zipped together when you choose several. Both formats use millimeter coordinates.
+
+You can also export the quick start example without opening the viewer.
+
+```sh
+python3 backend/model.py --store output/demo --model "$MODEL" export 1 --format 3mf --output-dir output
+```
+
+Check orientation, bed fit and supports in your slicer. See [export behavior and limits](docs/integration.md#exporting-parts).
+
 ## Connect an agent
 
 The [integration guide](docs/integration.md) explains model IDs, edit history, geometry and annotation snapshots. The [agent guide](docs/agent.md) covers modeling, photo comparisons and optional engineering checks. The [Smaller Talk adapter](smaller-talk/README.md) is one example of connecting the viewer to a chat.
@@ -38,7 +50,7 @@ The [integration guide](docs/integration.md) explains model IDs, edit history, g
 
 This is an early developer preview. The standalone viewer supports inspection and history browsing. A connected host enables annotation tools. The viewer never executes a model script on open. Review unfamiliar source before running it. Treat generated scripts as executable code and design files as private data. A connected agent may send context to its provider.
 
-The optional analyses use approximations. Playback illustrates motion. A successful analysis does not certify a printable design or a safe load. Printer integration and manufacturing export remain future work.
+The optional analyses use approximations. Playback illustrates motion. A successful analysis does not certify a printable design or a safe load. Printer profiles and slicing remain future work.
 
 See [development and testing](docs/development.md) for setup, optional dependencies and verification.
 

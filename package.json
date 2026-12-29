@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "esbuild viewer/live.js --bundle --minify --outfile=viewer/app.js",
-    "test": "PYTHONPATH=backend python3 -m unittest discover -s tests -p 'test_history.py' && PYTHONPATH=backend python3 -m unittest discover -s tests -p 'test_surface_names.py' && node tests/test_motion.mjs",
+    "test": "PYTHONPATH=backend python3 -m unittest discover -s tests -p 'test_history.py' && PYTHONPATH=backend python3 -m unittest discover -s tests -p 'test_surface_names.py' && PYTHONPATH=backend python3 -m unittest tests.test_printing && node tests/test_motion.mjs",
     "test:panel": "node smaller-talk/smoke.cjs",
     "test:viewer": "node tests/inspection.cjs"
   },

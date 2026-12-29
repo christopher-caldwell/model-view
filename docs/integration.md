@@ -21,11 +21,22 @@ python3 backend/model.py --store STORE --model MODEL history
 | `undo --base N` or `redo --base N` | Move the history cursor |
 | `restore M --base N` | Create a new edit using the contents of edit M |
 | `publish --base N --label "First fit"` | Assign a local milestone to the current edit |
+| `export N --format stl --part housing --output-dir output` | Save just the housing from edit N and return a JSON receipt |
 | `open --no-browser` | Serve the inspection viewer and print its loopback URL |
 
 Start with head zero. Generate the source and matching mesh outside the viewer, validate the result, then save both. Read back the returned edit. A stale base fails. Read history again and reconcile the change before retrying. Never infer the current head from the largest edit number. Local publication does not upload anything.
 
 Keep the SQLite database and its companion directories together. Treat the store as private. Use a consistent SQLite backup or stop all writers before copying it.
+
+## Exporting parts
+
+Use `export N --format 3mf` or `export N --format stl` with the same model prefix. Repeat `--part ID` for a subset. Omitting it includes every printable instance, including repeated copies. Set `"printable": false` on an instance for reference items such as cards inside a holder. The viewer still displays those items. Export works on whole instances, independent of visibility, feature selection and playback.
+
+The CLI accepts `--output-dir DIR`. The default and viewer destination is `~/Downloads/Model View`. Use a local filesystem with hard links. Existing filenames get a numeric suffix. The receipt gives the absolute path, file name, edit, instance IDs and total triangle count. Export reads the exact saved mesh without executing the source, publishing a milestone or changing history.
+
+The [3MF Core](https://3mf.io/spec/core-v1-3-0/) package stores one named object per instance. Each keeps its yaw and moves to Z zero. The layout uses 5 mm gaps and starts a new row after 200 mm. This is a starting layout with no printer-specific bounds. Binary STLs use individual local origins and millimeter coordinates. Choose millimeters on import if prompted, since STL lacks units. Multiple STLs arrive in a ZIP.
+
+Export checks exact shared edges, winding, degenerate triangles and positive total signed volume. It rejects more than one million triangles per request. Fix open seams in the producer. These checks cannot rule out self-intersections, floating shells, poor fit or unsupported overhangs. Review the result in a slicer. Neither format includes printer settings, support decisions or toolpaths.
 
 ## Geometry contract
 

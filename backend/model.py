@@ -4,10 +4,12 @@
 from pathlib import Path
 import hashlib, sys, json, argparse, secrets, webbrowser, shlex, os
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from printing import export
 from history import Store, require, surface_labels
 
 HERE = Path(__file__).resolve().parent
 VIEWER = HERE.parent / "viewer"
+EXPORTS = Path.home() / "Downloads" / "Model View"
 DEFAULT = Path.home() / ".model-view"
 
 
@@ -190,11 +192,29 @@ def serve(store, model, adapter=None, *, browser=True):
                 return self.reply({}, 403)
             try:
                 length = int(self.headers.get("Content-Length", 0))
-                require(0 < length <= 16384, "Bad request")
+                limit = 160000 if self.path == "/export" else 16384
+                require(0 < length <= limit, "Bad request")
                 data = json.loads(self.rfile.read(length))
                 v = data.get("v")
-                if adapter is None and self.path not in ("/scene", "/history"):
+                if adapter is None and self.path not in (
+                    "/scene",
+                    "/history",
+                    "/export",
+                ):
                     return self.reply({}, 403)
+                if self.path == "/export":
+                    try:
+                        result = export(
+                            store, model, v, data["format"], data["parts"], EXPORTS
+                        )
+                    except OSError:
+                        return self.reply(
+                            dict(
+                                error="Could not save to Downloads. Check space and permissions."
+                            ),
+                            409,
+                        )
+                    return self.reply(dict(file=result["file"]))
                 if self.path == "/marks":
                     nonlocal delivered
                     serial, keys, review, generation = adapter.marks
@@ -282,6 +302,11 @@ def main():
     parser.add_argument("--store", type=Path, default=DEFAULT)
     parser.add_argument("--model")
     sub = parser.add_subparsers(dest="action", required=True)
+    output = sub.add_parser("export", help="Save printable parts from one edit")
+    output.add_argument("version", type=int)
+    output.add_argument("--format", choices=["3mf", "stl"], required=True)
+    output.add_argument("--part", action="append")
+    output.add_argument("--output-dir", type=Path, default=EXPORTS)
     sub.add_parser("history")
     sub.add_parser("init").add_argument(
         "--id", help="Stable project UUID for idempotent binding"
@@ -343,6 +368,10 @@ def main():
         ).fetchone(),
         "Use --model with an existing model ID",
     )
+    if args.action == "export":
+        return send(
+            export(store, model, args.version, args.format, args.part, args.output_dir)
+        )
     if args.action == "motion":
         path = args.file.resolve(strict=True)
         require(

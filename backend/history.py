@@ -149,6 +149,7 @@ def validate(scene):
             "Unknown part",
         )
         require(vector(part.get("origin")) and finite(part.get("yaw")), "Invalid pose")
+        require(type(part.get("printable", True)) is bool, "Invalid printable flag")
         total += len(shapes[part["shape"]])
     require(total <= 30000, "Too many placed faces")
 
