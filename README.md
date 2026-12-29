@@ -41,3 +41,7 @@ This is an early developer preview. The standalone viewer supports inspection an
 The optional analyses use approximations. Playback illustrates motion. A successful analysis does not certify a printable design or a safe load. Printer integration and manufacturing export remain future work.
 
 See [development and testing](docs/development.md) for setup, optional dependencies and verification.
+
+## License
+
+[MIT](LICENSE)
