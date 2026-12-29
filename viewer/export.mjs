@@ -5,7 +5,7 @@ export function setupExport(api, current) {
  const list=find('#exportParts'),format=find('#exportFormat'),save=find('.primary')
  const status=find('[role=status]'),cancel=find('#cancelExport'),toggle=find('#toggleParts')
  const original=find('[value=original]'),reveal=find('#revealExport')
- let edit,inputs=[],busy=false,key,receipt
+ let multi=false,edit,inputs=[],busy=false,key,receipt
  reveal.onclick=async()=>{
   const request=key
   reveal.disabled=true
@@ -83,7 +83,7 @@ export function setupExport(api, current) {
    summary.textContent=m?[m.model.replace(/^Bambu Lab /,''),m.nozzle+' mm',p.plate,p.process.split(' @')[0],p.filament.split(' @')[0]].filter(Boolean).join(' · '):'Choose printer settings'
   }
   hint.textContent=bambu?'Bambu Studio arranges the parts. Review placement and supports before slicing.':originalHint
-  if(exact)hint.textContent='Save an unchanged copy of the complete imported file, including any original settings.'
+  if(exact)hint.textContent=multi?'Save all original files unchanged in a ZIP. Numbered filenames keep duplicates separate.':'Save an unchanged copy of the complete imported file, including any original settings.'
   else if(!original.hidden)hint.textContent+=' This creates a new layout. Choose Original file to keep the imported layout and settings.'
   save.disabled=(!count&&!exact)||busy||loading||(bambu&&!Object.values(p).every(Boolean))
   save.textContent=busy?'Saving…':loading?'Loading…':'Save '+(exact?'original':bambu?'project':format.value==='3mf'?'3MF':count>1?'STL files (.zip)':'STL')
@@ -102,16 +102,24 @@ export function setupExport(api, current) {
   const snapshot=current()
   edit=snapshot.edit
   original.hidden=original.disabled=!snapshot.importInfo
-  if(snapshot.importInfo)original.textContent='Original '+snapshot.importInfo.format.toUpperCase()
+  multi=!!snapshot.importInfo?.sources
+  const groups=new Map()
+  for(const [i,source] of (snapshot.importInfo?.sources||[]).entries()){
+   for(const id of Object.keys(source.instances)){
+    const plate=source.plates[snapshot.plates[id]]
+    groups.set(id,(i+1)+' · '+source.name+(plate?' · Plate '+plate:''))
+   }
+  }
+  if(snapshot.importInfo)original.textContent=multi?'Original files (ZIP)':'Original '+snapshot.importInfo.format.toUpperCase()
   find('small').textContent=snapshot.title+' · Edit '+edit
   list.replaceChildren()
   let previousPlate
   inputs=[...snapshot.names].sort((a,b)=>(snapshot.plates[a]||0)-(snapshot.plates[b]||0)).map(name=>{
-   const plate=snapshot.plates[name]
+   const plate=groups.get(name)||(snapshot.plates[name]?'Plate '+snapshot.plates[name]:'')
    if(plate&&plate!==previousPlate){
     const heading=document.createElement('div')
     heading.className='plate'
-    heading.textContent='Plate '+plate
+    heading.textContent=plate
     list.append(heading)
     previousPlate=plate
    }
@@ -129,7 +137,7 @@ export function setupExport(api, current) {
   cancel.textContent='Cancel'
   save.hidden=false
   loading=true
-  format.value='3mf'
+  format.value=snapshot.importInfo?'original':'3mf'
   format.disabled=true
   refresh()
   dialog.showModal()

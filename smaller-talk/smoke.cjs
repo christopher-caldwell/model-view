@@ -258,7 +258,9 @@ async function test(){
   await page.mouse.wheel(0,-125)
   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))
   await page.mouse.move(10,150)
-  const canvasShot=()=>page.locator('canvas').screenshot()
+  // A locator screenshot also includes the overlaid toolbar and its composited
+  // shadows. Hide just that layer while comparing every pixel of the 3D view.
+  const canvasShot=()=>page.locator('canvas').screenshot({style:'header{visibility:hidden!important}'})
   const beforeReview=await canvasShot()
   sendMarks([a,b],[b,2],1)
   await version(1)
@@ -279,7 +281,12 @@ async function test(){
   assert.equal(await page.locator('#marks button').count(),1)
   await page.click('#latest');await version(2)
   await page.mouse.move(10,150)
-  assert((await canvasShot()).equals(beforeReview),'review round trip changed camera or displayed geometry')
+  const afterReview=await canvasShot()
+  if(!afterReview.equals(beforeReview)){
+   fs.writeFileSync('output/tests/beforeReview.png',beforeReview)
+   fs.writeFileSync('output/tests/afterReview.png',afterReview)
+  }
+  assert(afterReview.equals(beforeReview),'review round trip changed camera or displayed geometry')
   console.log('Numbered drafts, review, removal, stale reference and camera round trip passed')
   assert.match(await page.innerText('#versions'),/v1 · Modified/)
   await page.click('#undo');await version(1)

@@ -13,7 +13,7 @@ Copy [the example manifest](model-view.example.json) to the host profile's panel
 Expand the sidebar and click **+** beside the project name (**New chat in this project**). The global **New chat** button creates a draft outside a project, where Smaller Talk disables the panel. Choose **Pane layout → Open Model View**. No first message is required in the preview.
 
 - For a new design, choose **Add model to draft** and describe the design in the composer.
-- For an existing file, choose **Import STL or 3MF** in the empty panel. This uses the local importer without a provider call.
+- Choose **Import STL or 3MF** in the empty panel and select all files for this design together. This uses the local importer without a provider call.
 
 Hover to preview a part, click to annotate and use the dropdown to narrow the target. Shift-click groups points. Enter adds the note to the draft. Sending is a separate action.
 

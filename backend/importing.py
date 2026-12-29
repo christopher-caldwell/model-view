@@ -12,8 +12,9 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile, BadZipFile
 from uuid import uuid4
 
-from history import require, identifier
+from history import require, identifier, validate
 
+MAX_FILES = 32
 MAX_FILE = 32 << 20
 MAX_TRI = 400000
 IDENTITY = (1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
@@ -231,10 +232,8 @@ def parse_project(z, scene):
     require(scene["instances"], "This 3MF has no build geometry.")
 
 
-def ingest(store, model, filename, raw):
+def decode(filename, raw):
     require(0 < len(raw) <= MAX_FILE, "Choose a file up to 32 MiB.")
-    if model:
-        store.check(model, 0)
     path = Path(filename)
     fmt = path.suffix.lower()
     require(
@@ -283,6 +282,93 @@ def ingest(store, model, filename, raw):
             {item["plate"] for item in scene["instances"].values() if "plate" in item}
         ),
     )
+    validate(scene)
+    return title, scene, info
+
+
+def ingest(store, model, filename, raw):
+    return ingest_many(store, model, [(filename, raw)])
+
+
+def combine(files):
+    """Keep source poses within each file and translate groups for inspection."""
+    scene = dict(shapes={}, instances={}, features={})
+    sources, plate_ids = [], {}
+    triangles = 0
+    cursor = 0
+    archive = io.BytesIO()
+    with ZipFile(archive, "w") as z:
+        for number, (filename, raw) in enumerate(files, 1):
+            try:
+                title, source, meta = decode(filename, raw)
+            except ValueError as err:
+                raise ValueError(f"File {number} ({filename[:40]}): {err}") from err
+            triangles += meta["triangles"]
+            require(triangles <= MAX_TRI, "Combined mesh exceeds 400,000 triangles.")
+            require(len(scene["instances"]) + meta["parts"] <= 2000, "Too many parts.")
+            low, high = [math.inf] * 2, [-math.inf] * 2
+            for key, item in source["instances"].items():
+                for _, coords, _ in source["shapes"][key].values():
+                    for axis in (0, 1):
+                        values = coords[axis::3]
+                        low[axis] = min(low[axis], min(values) + item["origin"][axis])
+                        high[axis] = max(high[axis], max(values) + item["origin"][axis])
+            offset = [cursor - low[0], -low[1], 0]
+            cursor += high[0] - low[0] + 10
+            mapping = {}
+            for key, item in source["instances"].items():
+                name = key_for(f"{number}-{key}", scene["instances"])
+                mapping[name] = key
+                item["shape"] = name
+                item["origin"] = [a + b for a, b in zip(item["origin"], offset)]
+                if "plate" in item:
+                    pair = (number, item["plate"])
+                    item["plate"] = plate_ids.setdefault(pair, len(plate_ids) + 1)
+                scene["instances"][name] = item
+                for field in ("shapes", "features"):
+                    scene[field][name] = source[field][key]
+            safe = re.sub(r"[^A-Za-z0-9._-]+", "-", title) or "model"
+            entry = f"{number:02d}-{safe}.{meta['format']}"
+            z.writestr(entry, raw)
+            sources.append(
+                dict(
+                    name=Path(filename).name,
+                    archiveEntry=entry,
+                    sha256=meta["sha256"],
+                    offsetMm=offset,
+                    instances=mapping,
+                    plates={v: k[1] for k, v in plate_ids.items() if k[0] == number},
+                )
+            )
+    raw = archive.getvalue()
+    info = dict(
+        kind="mesh-import",
+        format="zip",
+        sha256=hashlib.sha256(raw).hexdigest(),
+        units="mm",
+        parts=len(scene["instances"]),
+        triangles=triangles,
+        plates=len(plate_ids),
+        files=len(files),
+        sources=sources,
+    )
+    return f"Imported set ({len(files)} files)", scene, info, raw
+
+
+def ingest_many(store, model, files):
+    require(
+        0 < len(files) <= MAX_FILES and sum(len(raw) for _, raw in files) <= MAX_FILE,
+        "Choose up to 32 files totaling at most 32 MiB.",
+    )
+    if model:
+        store.check(model, 0)
+    if len(files) == 1:
+        filename, raw = files[0]
+        title, scene, info = decode(filename, raw)
+        label = info["format"].upper()
+    else:
+        title, scene, info, raw = combine(files)
+        label = f"{len(files)} files"
     data = json.dumps(scene, separators=(",", ":"), allow_nan=False).encode()
     if not model:
         model = store.bind(str(uuid4()))
@@ -290,10 +376,11 @@ def ingest(store, model, filename, raw):
         model,
         0,
         title,
-        f"Imported {fmt[1:].upper()} · {info['parts']} part"
+        f"Imported {label} · {info['parts']} part"
         + ("s" if info["parts"] != 1 else ""),
         json.dumps(info).encode(),
         data,
         original=raw,
     )
+    info.pop("sources", None)
     return dict(model=model, edit=edit, **info)

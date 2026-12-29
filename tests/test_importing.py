@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 from examples.box import box
 from history import Store
-from importing import ingest
+from importing import ingest, ingest_many
 from printing import export, mesh, preflight, write_3mf, write_stl
 
 
@@ -91,6 +91,49 @@ class TestImport(TestCase):
         ]:
             with self.assertRaises(ValueError):
                 ingest(self.store, None, name, raw)
+        self.assertEqual(
+            self.store.db.execute("SELECT count(*) FROM versions").fetchone()[0], 0
+        )
+
+    def test_batch_duplicate_plate_ids_and_exact_recovery(self):
+        data = io.BytesIO()
+        write_3mf(data, [("part", self.block)] * 2)
+        with ZipFile(data, "a") as z:
+            z.writestr(
+                "Metadata/model_settings.config",
+                '<config><plate/><plate><model_instance><metadata key="object_id" value="1"/></model_instance></plate></config>',
+            )
+        raw = data.getvalue()
+        stl = io.BytesIO()
+        write_stl(stl, *self.block)
+        batch = [("same.3mf", raw)] * 2 + [("part.stl", stl.getvalue())]
+        result = ingest_many(self.store, None, batch)
+        model = result["model"]
+        self.assertEqual(
+            (result["files"], result["parts"], result["plates"]), (3, 5, 2)
+        )
+        self.assertNotIn("sources", result)
+        scene = self.store.scene(model, 1)
+        instances = scene["instances"]
+        self.assertEqual(len(set(tuple(v["origin"]) for v in instances.values())), 5)
+        self.assertEqual(instances["1-part"]["plate"], 1)
+        self.assertEqual(instances["2-part"]["plate"], 2)
+        manifest = json.loads(self.store.read(self.store.version(model, 1)["source"]))
+        self.assertEqual(manifest["sources"][1]["plates"], {"2": 2})
+        with ZipFile(io.BytesIO(self.store.original(model, 1))) as z:
+            self.assertEqual(
+                [z.read(n) for n in z.namelist()], [raw, raw, stl.getvalue()]
+            )
+        self.assertEqual(len(self.store.status(model)["edits"]), 1)
+        self.assertEqual(self.store.status(model)["published"], [])
+
+    def test_batch_rejects_partial_import(self):
+        data = io.BytesIO()
+        write_stl(data, *self.block)
+        with self.assertRaisesRegex(ValueError, "File 2"):
+            ingest_many(
+                self.store, None, [("ok.stl", data.getvalue()), ("broken.3mf", b"bad")]
+            )
         self.assertEqual(
             self.store.db.execute("SELECT count(*) FROM versions").fetchone()[0], 0
         )

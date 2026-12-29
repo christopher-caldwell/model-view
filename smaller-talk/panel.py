@@ -26,19 +26,28 @@ def mac_choose_mesh():
     const picker = $.NSOpenPanel.openPanel
     picker.title = 'Import STL or 3MF'
     picker.allowedFileTypes = ['stl', '3mf']
-    picker.allowsMultipleSelection = false
+    picker.allowsMultipleSelection = true
     app.activateIgnoringOtherApps(true)
-    picker.runModal === $.NSModalResponseOK ? ObjC.unwrap(picker.URL.path) : ''
+    let paths = []
+    if (picker.runModal === $.NSModalResponseOK) {
+        const urls = picker.URLs
+        for (let i = 0; i < urls.count; i++) {
+            paths.push(ObjC.unwrap(urls.objectAtIndex(i).path))
+        }
+    }
+    JSON.stringify(paths)
     """
     try:
         result = subprocess.run(
             ["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
-            capture_output=True, text=True, timeout=180, check=True,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=True,
         )
     except subprocess.SubprocessError as err:
         raise ValueError("File chooser unavailable. Try again or drop a file.") from err
-    name = result.stdout.removesuffix("\n")
-    return Path(name) if name else None
+    return [Path(name) for name in json.loads(result.stdout)]
 
 
 class Panel:

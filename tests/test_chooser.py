@@ -20,7 +20,7 @@ class TestChooser(unittest.TestCase):
             path = Path(folder) / "block.3mf"
             with path.open("wb") as f:
                 write_3mf(f, [("block", mesh("block", box()["shapes"]["box"], 0))])
-            choices = iter([None, path])
+            choices = iter([None, [path, path]])
             ready = threading.Event()
 
             class Adapter:
@@ -57,7 +57,7 @@ class TestChooser(unittest.TestCase):
                     return response.status, json.loads(response.read())
 
                 self.assertEqual(request(), (200, {}))
-                self.assertEqual(request()[1]["parts"], 1)
+                self.assertEqual(request()[1]["parts"], 2)
                 self.assertEqual(request()[0], 409)
                 conn.close()
             finally:

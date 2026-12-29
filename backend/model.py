@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import hashlib, sys, json, argparse, secrets, webbrowser, shlex, os
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from importing import ingest, MAX_FILE
+from importing import ingest, ingest_many, MAX_FILE, MAX_FILES
 from urllib.parse import unquote
 import bambu
 from printing import export, preflight
@@ -77,16 +77,53 @@ def resolve_mark(store, model, key, number):
         return None
 
 
-def import_path(store, model, path):
-    p = path.resolve(strict=True)
+def import_paths(store, model, paths):
+    if isinstance(paths, Path):
+        paths = [paths]
+    require(0 < len(paths) <= MAX_FILES, "Choose up to 32 files.")
+    files = []
+    remaining = MAX_FILE
+    for path in paths:
+        p = path.resolve(strict=True)
+        require(
+            not any(x == ".env" or x.startswith(".env.") for x in p.parts)
+            and p.suffix.lower() in (".stl", ".3mf")
+            and p.is_file()
+            and p.stat().st_size <= remaining,
+            "Choose STL or 3MF files totaling at most 32 MiB.",
+        )
+        with p.open("rb") as f:
+            raw = f.read(remaining + 1)
+        remaining -= len(raw)
+        require(remaining >= 0, "Combined files exceed 32 MiB.")
+        files.append((p.name, raw))
+    return ingest_many(store, model, files)
+
+
+def unpack_upload(raw):
+    # One bounded UTF-8 JSON line followed by the unmodified file bytes.
+    end = raw.find(b"\n", 0, 65536)
+    require(end > 0, "Missing import manifest.")
+    entries = json.loads(raw[:end])
     require(
-        not any(x == ".env" or x.startswith(".env.") for x in p.parts)
-        and p.suffix.lower() in (".stl", ".3mf")
-        and p.is_file()
-        and p.stat().st_size <= MAX_FILE,
-        "Choose an STL or 3MF up to 32 MiB.",
+        isinstance(entries, list) and 0 < len(entries) <= MAX_FILES,
+        "Invalid file count.",
     )
-    return ingest(store, model, p.name, p.read_bytes())
+    offset = end + 1
+    files = []
+    for name, size in entries:
+        require(
+            isinstance(name, str)
+            and 0 < len(name) <= 255
+            and Path(name).name == name
+            and type(size) is int
+            and 0 < size <= len(raw) - offset,
+            "Invalid import entry.",
+        )
+        files.append((name, raw[offset : offset + size]))
+        offset += size
+    require(offset == len(raw), "Unexpected upload data.")
+    return files
 
 
 def serve(store, model, adapter=None, *, browser=True):
@@ -211,6 +248,11 @@ def serve(store, model, adapter=None, *, browser=True):
                 return self.reply({}, 403)
             try:
                 length = int(self.headers.get("Content-Length", 0))
+                if self.path == "/import-set":
+                    require(0 < length <= MAX_FILE + 65536, "Invalid import size.")
+                    raw = self.rfile.read(length)
+                    require(len(raw) == length, "Incomplete upload.")
+                    return self.reply(ingest_many(store, model, unpack_upload(raw)))
                 if self.path == "/import":
                     require(0 < length <= MAX_FILE, "Choose a file up to 32 MiB.")
                     filename = unquote(self.headers.get("X-Filename", ""))
@@ -236,9 +278,13 @@ def serve(store, model, adapter=None, *, browser=True):
                     store.check(model, 0)
                     try:
                         path = chooser()
-                        return self.reply(import_path(store, model, path) if path else {})
+                        return self.reply(
+                            import_paths(store, model, path) if path else {}
+                        )
                     except OSError:
-                        raise ValueError("Cannot open that file. Check file permissions.")
+                        raise ValueError(
+                            "Cannot open that file. Check file permissions."
+                        )
                 if self.path == "/printer":
                     return self.reply(bambu.settings())
                 if self.path == "/export":
@@ -380,7 +426,7 @@ def main():
     parser.add_argument("--store", type=Path, default=DEFAULT)
     parser.add_argument("--model")
     sub = parser.add_subparsers(dest="action", required=True)
-    sub.add_parser("import").add_argument("file", type=Path)
+    sub.add_parser("import").add_argument("file", type=Path, nargs="+")
     check = sub.add_parser("preflight")
     check.add_argument("version", type=int)
     check.add_argument("--part", action="append")
@@ -456,7 +502,7 @@ def main():
     store = Store(args.store)
     model = args.model
     if args.action == "import":
-        return send(import_path(store, model, args.file))
+        return send(import_paths(store, model, args.file))
     if args.action == "open" and model is None:
         from uuid import uuid4
 
@@ -485,7 +531,7 @@ def main():
                 "format"
             ]
             and not args.output.name.startswith(".env."),
-            "Choose an STL or 3MF destination.",
+            "Match the original extension (.stl, .3mf or .zip for multiple files).",
         )
         with args.output.open("xb") as f:
             f.write(raw)

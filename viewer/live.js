@@ -578,7 +578,7 @@ async function poll(force=false){
   $('#start').hidden=standalone
   if(standalone){
    $('main h2').textContent='Open a model'
-   $('main p').textContent='Drop an STL or 3MF here, or choose a file. STL dimensions use millimeters.'
+   $('main p').textContent='Drop STL or 3MF files here, or choose files. STL dimensions use millimeters.'
    $('#hint').textContent='Hover to identify · Drag to orbit · Shift-drag to pan'
   }
   if(dragging)return
@@ -650,15 +650,19 @@ const importer=$('#importFile'),fileInput=$('#meshFile')
 async function importMesh(files){
  if(head||changing||pending)return
  const status=$('#status')
- if(files.length!==1){status.textContent='Choose a single STL or 3MF project.';return}
- const file=files[0]
- if(!file.size||file.size>32*1024*1024||!/[.](stl|3mf)$/i.test(file.name)||/^\.env\./i.test(file.name)){
-  status.textContent='Choose an STL or 3MF up to 32 MiB.';return
+ const batch=Array.from(files)
+ if(!batch.length)return
+ if(batch.length>32||batch.reduce((n,f)=>n+f.size,0)>32*1024*1024||
+    batch.some(f=>!f.size||!/[.](stl|3mf)$/i.test(f.name)||/^\.env\./i.test(f.name))){
+  status.textContent='Choose up to 32 STL or 3MF files totaling at most 32 MiB.';return
  }
  changing=importer.disabled=$('#start').disabled=true
  status.textContent='Importing locally…'
  try{
-  const response=await fetch('/import',{method:'POST',headers:{'X-Panel':panel,'X-Filename':encodeURIComponent(file.name)},body:file})
+  const headers={'X-Panel':panel},single=batch.length===1
+  if(single)headers['X-Filename']=encodeURIComponent(batch[0].name)
+  const body=single?batch[0]:new Blob([JSON.stringify(batch.map(f=>[f.name,f.size]))+'\n',...batch])
+  const response=await fetch(single?'/import':'/import-set',{method:'POST',headers,body})
   const result=await response.json()
   if(!response.ok)throw Error(result.error||'Import failed.')
   status.textContent=''
