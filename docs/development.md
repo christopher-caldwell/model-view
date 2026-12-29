@@ -2,6 +2,19 @@
 
 The default CLI uses the Python standard library. Build the web assets once with `npm ci && npm run build`. Rebuild after changes to the viewer. The generated bundle is ignored by Git.
 
+## Full prerelease check
+
+From a trusted checkout with Node.js 22, npm, Python 3.12+, uv and Google Chrome installed, run the following from the repository root.
+
+```sh
+python3 smaller-talk/setup.py --prepare-only
+npm run test:prerelease
+```
+
+Setup builds the viewer and prepares Python 3.12 runtimes with pinned packages. The test first uses the command returned by `doctor` to generate an example. It then runs Python discovery, CLI analysis checks, motion tests and five Chrome suites serially. They exercise standalone inspection, button states, project selection, chat-bound annotations and assemblies. All use synthetic fixtures. The optional Studio test below runs separately. Continuous integration runs these same prerelease commands on Linux. Native macOS menu, draft persistence and divider behavior need a separate Smaller Talk test.
+
+The [panel guide](../smaller-talk/README.md) includes checks for an installed manifest. For viewer-only edits, run `npm run build` and reload. Reopen the panel for Python edits. To refresh the CAD pins deliberately, use `uv pip compile --python 3.12 --universal --no-annotate --no-header backend/cad-requirements.in -o backend/cad-requirements.txt` and rerun the full check.
+
 ## CAD example
 
 Use a separate environment for the build123d producer. The following commands assume a POSIX shell at the repository root.

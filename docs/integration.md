@@ -14,6 +14,10 @@ python3 backend/model.py --store STORE --model MODEL history
 
 | Command after the prefix | Result |
 | --- | --- |
+| `doctor` | Probe the viewer and optional CAD, reference and analysis runtimes without opening a store. Use `--strict` to fail if any are unavailable. |
+| `import FILE [FILE ...]` | Import STL or 3MF locally into an empty design |
+| `original N --output FILE` | Recover a source file or the batch ZIP for an imported edit |
+| `preflight N` | Screen mesh integrity, bed contact and steep surfaces |
 | `history` | Current edit in `head`, previous edits and published milestones |
 | `layout N` | Compact pose inventory and bounds |
 | `compose --base N --file poses.json [--preview]` | [Resolve rigid placements](assembly.md) without modifying part geometry |

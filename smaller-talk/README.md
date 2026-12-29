@@ -2,9 +2,22 @@
 
 This optional adapter opens a design by project folder or by chat UUID. It communicates over newline-delimited JSON on standard input and output. The engine and viewer run without this directory.
 
-## Smaller Talk 0.9.3
+## Install and update
 
-Build the viewer with `npm ci && npm run build`. Copy [the release manifest](release.example.json) to `panels/model-view.json` in the Smaller Talk data folder. Substitute absolute paths to Python, this checkout’s panel.py and a private store. Use a Python environment with the analysis dependencies for optional measurements. Restart Smaller Talk once after changing the manifest.
+Use a trusted local checkout. On macOS, install Python 3.12+, Node.js 22 with npm and uv. From the repository root run the following command for both installation and updates after pulling source changes.
+
+```sh
+python3 smaller-talk/setup.py
+```
+
+Setup installs locked JavaScript dependencies, builds the viewer and syncs two dedicated Python 3.12 environments in this checkout. Keep `.venv-mv-analysis` and `.venv-mv-cad` for this installer alone. Sync removes unrelated packages inside them. Setup verifies the tools before writing `~/Library/Application Support/SmallerTalk/panels/model-view.json` and checks the result. Keep the checkout in place.
+
+- Restart Smaller Talk once after registration changes. Reopen the panel after runtime updates.
+- Use `--data-dir PATH` for an isolated profile or `--prepare-only` to skip registration.
+- A different registration requires an explicit `--replace` after review. This only replaces the Model View manifest.
+- For a host that supports stable opt-in chat IDs, use `--chat-id` on install and future updates. This starts a separate chat-bound store. There is no migration. Keep the default project picker for 0.9.3.
+
+## Smaller Talk 0.9.3
 
 In an **existing saved chat in a project with a folder**, choose **Pane layout → Open Model View**. A new chat must have its first message saved before 0.9.3 enables an ordinary panel. Enter a design name and select **Create**, or select an existing name. Choose **Import STL or 3MF** to load local files directly or **Add model to draft** to give the agent context.
 
@@ -21,16 +34,11 @@ npm run test:release -- "$HOME/Library/Application Support/SmallerTalk/panels/mo
 
 The test checks that the manifest points to this checkout and launches its configured Python with a temporary store. It simulates the release host in Chrome, checks the served bundle against the build, saves a test edit, attaches a comment, reopens the design and checks folder isolation. It cannot verify the native menu, composer or divider. For those, use a disposable project in the actual target build. Verify the panel opens, the draft receives a note and the divider moves both ways after reaching the composer minimum width. On hosts supporting new project drafts, also check opening before the first message and keeping the same design after sending.
 
-## Preview registration
+## Hosts with draft panel support
 
-For a host supporting `include_chat_id`, use [the chat-bound manifest](model-view.example.json) instead. Give it a separate store. Restart after changing the manifest.
+Use **New chat in this project** beside a project with a folder, then **Pane layout → Open Model View**. Opening before the first message requires host support. With chat IDs enabled the host identity binds the design automatically. The global new chat action lacks project context.
 
-## Start a design in Preview
-
-Expand the sidebar and click **+** beside the project name (**New chat in this project**). The global **New chat** button creates a draft outside a project, where Smaller Talk disables the panel. Choose **Pane layout → Open Model View**. No first message is required in the preview.
-
-- For a new design, choose **Add model to draft** and describe the design in the composer.
-- Choose **Import STL or 3MF** in the empty panel and select all files for this design together. This uses the local importer without a provider call.
+## Annotate
 
 Hover to preview a part, click to annotate and use the dropdown to narrow the target. Shift-click groups points. Enter adds the note to the draft. Sending is a separate action.
 

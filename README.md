@@ -4,6 +4,12 @@ Model View is a local 3D workspace for coding agents. An agent generates a model
 
 The engine runs on Python and SQLite. The viewer uses Three.js. Any tool that can run local commands and read JSON can work with the same design. No account, hosted database or AI provider is required to run the example.
 
+## Use with Smaller Talk on macOS
+
+From a fresh checkout with Python 3.12+, Node.js 22, npm and uv installed, run `python3 smaller-talk/setup.py`. Restart Smaller Talk after registration. In a saved project chat, choose **Pane layout → Open Model View**. Create a design and choose **Add model to draft** to start with an agent, or **Import STL or 3MF** to load files locally.
+
+The [panel guide](smaller-talk/README.md) covers updates, chat IDs and testing. The [development guide](docs/development.md) describes the full prerelease check. The independent viewer below needs neither the panel nor its modeling runtimes.
+
 ## Import an existing model
 
 After building the viewer, run `python3 backend/model.py open` or open an empty Smaller Talk panel. Choose **Import STL or 3MF** or drop one or more files together. The equivalent agent command is `python3 backend/model.py import path/to/model.3mf path/to/second.stl`. Supply `--model ID` before `import` to target an existing blank design. The command returns a small JSON receipt and requires no CAD or AI runtime.
