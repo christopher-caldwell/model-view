@@ -63,7 +63,7 @@ section form button{width:auto;background:#106e68;color:white}section form butto
 #exportParts input{accent-color:#0a766e;flex-shrink:0}
 #exportDialog p{font-size:13px;color:#506878;line-height:1.5}
 #exportDialog [role=status]:empty{display:none}
-#exportDialog button.primary{background:#0c736c}
+#exportDialog button.primary,#revealExport{background:#0c736c;color:white}
 #toggleParts{font-size:13px;color:#0c736c}
 </style>
 <header><div><b>Model View</b><small>Local workspace</small></div>
@@ -90,6 +90,6 @@ section form button{width:auto;background:#106e68;color:white}section form butto
 <p>Parts keep their orientation and sit separately at bed level. Check orientation, bed fit and supports in your slicer.</p>
 </fieldset>
 <p role="status"></p>
-<div class="line"><button id="cancelExport">Cancel</button><button class="primary">Save 3MF</button></div>
+<div class="line"><button id="cancelExport">Cancel</button><button class="primary">Save 3MF</button><button id="revealExport" hidden>Show in Finder</button></div>
 </dialog>
 <script src="/app.js"></script></html>

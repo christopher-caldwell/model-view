@@ -35,6 +35,15 @@ async function test(){
   await page.click('#exportDialog .primary')
   await page.getByText(/Saved Box-edit-1-block.3mf/).waitFor()
   assert(fs.existsSync(path.join(dir,'Downloads','Model View','Box-edit-1-block.3mf')))
+  assert.equal(await page.isVisible('#revealExport'),process.platform==='darwin')
+  if(process.platform==='darwin'){
+   fs.unlinkSync(path.join(dir,'Downloads','Model View','Box-edit-1-block.3mf'))
+   await page.click('#revealExport')
+   await page.getByText(/moved or deleted/).waitFor()
+  }
+  await page.click('#cancelExport')
+  await page.click('#export')
+  assert(await page.isHidden('#revealExport'))
   await page.click('#cancelExport')
   await page.click('#versions')
   assert.equal(await page.locator('section form').count(),0)

@@ -2,6 +2,7 @@
 """Local agent tool. Model scripts run separately and explicitly, never on panel open."""
 
 from pathlib import Path
+import subprocess
 import hashlib, sys, json, argparse, secrets, webbrowser, shlex, os
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from printing import export
@@ -76,6 +77,7 @@ def resolve_mark(store, model, key, number):
 def serve(store, model, adapter=None, *, browser=True):
     if not (VIEWER / "app.js").is_file():
         raise ValueError("Run npm run build first")
+    exports = {}
     delivered = 0
     token = secrets.token_hex(24)
     cmd = shlex.join(
@@ -200,6 +202,7 @@ def serve(store, model, adapter=None, *, browser=True):
                     "/scene",
                     "/history",
                     "/export",
+                    "/reveal",
                 ):
                     return self.reply({}, 403)
                 if self.path == "/export":
@@ -214,7 +217,29 @@ def serve(store, model, adapter=None, *, browser=True):
                             ),
                             409,
                         )
-                    return self.reply(dict(file=result["file"]))
+                    key = None
+                    if sys.platform == "darwin":
+                        key = secrets.token_hex(16)
+                        exports[key] = Path(result["path"])
+                    return self.reply(dict(file=result["file"], reveal=key))
+                if self.path == "/reveal":
+                    # Only reveal a file this viewer saved. Never accept a client path.
+                    path = exports.get(data.get("key"))
+                    require(path is not None, "This export is unavailable.")
+                    require(
+                        not path.is_symlink() and path.is_file(),
+                        "This file was moved or deleted.",
+                    )
+                    try:
+                        subprocess.run(
+                            ["/usr/bin/open", "-R", str(path)],
+                            check=True,
+                            timeout=5,
+                            stderr=subprocess.DEVNULL,
+                        )
+                    except (OSError, subprocess.SubprocessError):
+                        return self.reply(dict(error="Could not open Finder."), 409)
+                    return self.reply(dict(ok=True))
                 if self.path == "/marks":
                     nonlocal delivered
                     serial, keys, review, generation = adapter.marks

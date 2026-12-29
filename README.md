@@ -24,7 +24,7 @@ Drag to orbit, scroll to zoom, Shift-drag to pan and hover to identify a part. S
 
 ## Export parts
 
-Choose **Export parts** in the toolbar and check the parts you want from the displayed edit. The viewer saves to `~/Downloads/Model View`. A 3MF contains separate named objects. STL gives you one file per part, zipped together when you choose several. Both formats use millimeter coordinates.
+Choose **Export parts** in the toolbar and check the parts you want from the displayed edit. The viewer saves to `~/Downloads/Model View`. On macOS, choose **Show in Finder** to select the saved file. A 3MF contains separate named objects. STL gives you one file per part, zipped together when you choose several. Both formats use millimeter coordinates.
 
 You can also export the quick start example without opening the viewer.
 

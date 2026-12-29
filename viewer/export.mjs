@@ -4,7 +4,20 @@ export function setupExport(api, current) {
  const find=s=>dialog.querySelector(s)
  const list=find('#exportParts'),format=find('select'),save=find('.primary')
  const status=find('[role=status]'),cancel=find('#cancelExport'),toggle=find('#toggleParts')
- let edit,inputs=[],busy=false
+ const reveal=find('#revealExport')
+ let edit,inputs=[],busy=false,key,receipt
+ reveal.onclick=async()=>{
+  const request=key
+  reveal.disabled=true
+  status.textContent=receipt
+  try{
+   await api('reveal',{key:request})
+  }catch(err){
+   if(request===key)status.textContent=receipt+' '+err.message
+  }finally{
+   reveal.disabled=false
+  }
+ }
  const chosen=()=>inputs.filter(i=>i.checked).map(i=>i.value)
  function refresh(message){
   const count=chosen().length
@@ -21,6 +34,8 @@ export function setupExport(api, current) {
   refresh()
  }
  document.querySelector('#export').onclick=()=>{
+  key=null
+  reveal.hidden=true
   const snapshot=current()
   edit=snapshot.edit
   find('small').textContent=snapshot.title+' · Edit '+edit
@@ -49,10 +64,13 @@ export function setupExport(api, current) {
   busy=cancel.disabled=find('fieldset').disabled=true
   refresh()
   try{
-   const {file}=await api('export',{v:edit,format:format.value,parts:chosen()})
+   const {file,reveal:handle}=await api('export',{v:edit,format:format.value,parts:chosen()})
    save.hidden=find('fieldset').hidden=true
    cancel.textContent='Done'
-   status.textContent='Saved '+file+' in Downloads → Model View.'
+   key=handle
+   reveal.hidden=!key
+   receipt='Saved '+file+' in Downloads → Model View.'
+   status.textContent=receipt
    cancel.disabled=false
    cancel.focus()
   }catch(err){
