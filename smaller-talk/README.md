@@ -15,15 +15,23 @@ Setup installs locked JavaScript dependencies, builds the viewer and syncs two d
 - Restart Smaller Talk once after registration changes. Reopen the panel after runtime updates.
 - Use `--data-dir PATH` for an isolated profile or `--prepare-only` to skip registration.
 - A different registration requires an explicit `--replace` after review. This only replaces the Model View manifest.
-- For a host that supports stable opt-in chat IDs, use `--chat-id` on install and future updates. This starts a separate chat-bound store. There is no migration. Keep the default project picker for 0.9.3.
+- Chat binding is the default for Smaller Talk 0.9.4 and later. Switching from the folder picker starts a separate store without migrating existing designs.
 
-## Smaller Talk 0.9.3
+## Smaller Talk 0.9.4
+
+Choose **New chat in this project** beside a project with a folder, then **Pane layout → Open Model View**. The global New chat button lacks project context. Choose **Add model to draft** or **Import STL or 3MF** before sending anything. The first send preserves the chat ID. Discarding the unsent draft retires its ID.
+
+The release shows titled attachments. It may display the full reference in chat. Preview-specific composer editing and numbered pin synchronization require additional host support.
+
+For development, rebuild with `npm run build` and reload the pane. Close and reopen after Python changes. Restart Smaller Talk after changing registration. No Preview installation is needed.
+
+## Optional folder picker
+
+Use `--project-picker` for folder-only hosts. The following registration test applies only to this mode.
 
 In an **existing saved chat in a project with a folder**, choose **Pane layout → Open Model View**. A new chat must have its first message saved before 0.9.3 enables an ordinary panel. Enter a design name and select **Create**, or select an existing name. Choose **Import STL or 3MF** to load local files directly or **Add model to draft** to give the agent context.
 
 The release sends the project path only. The picker keeps a separate local store per resolved folder path. Chats sharing that folder see the same list. Moving a folder changes its lookup key. Reload keeps the same design. Close and reopen the pane to choose again. The adapter leaves the chat extension slot free. Draft notes can be removed and recreated. Editing a saved attachment, synchronized pins and automatic per-chat selection require host support. Preview designs remain in their own store.
-
-For development, rebuild the viewer with `npm run build` and reload the pane. Close and reopen the pane after Python changes. Restart Smaller Talk only when changing registration. No Preview installation is needed for this workflow.
 
 From the checkout root, run `npm run test:release` with Chrome installed. To check a trusted local registration on macOS, run the following.
 
@@ -33,10 +41,6 @@ npm run test:release -- "$HOME/Library/Application Support/SmallerTalk/panels/mo
 ```
 
 The test checks that the manifest points to this checkout and launches its configured Python with a temporary store. It simulates the release host in Chrome, checks the served bundle against the build, saves a test edit, attaches a comment, reopens the design and checks folder isolation. It cannot verify the native menu, composer or divider. For those, use a disposable project in the actual target build. Verify the panel opens, the draft receives a note and the divider moves both ways after reaching the composer minimum width. On hosts supporting new project drafts, also check opening before the first message and keeping the same design after sending.
-
-## Hosts with draft panel support
-
-Use **New chat in this project** beside a project with a folder, then **Pane layout → Open Model View**. Opening before the first message requires host support. With chat IDs enabled the host identity binds the design automatically. The global new chat action lacks project context.
 
 ## Annotate
 

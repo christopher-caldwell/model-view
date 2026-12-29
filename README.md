@@ -6,7 +6,7 @@ The engine runs on Python and SQLite. The viewer uses Three.js. Any tool that ca
 
 ## Use with Smaller Talk on macOS
 
-From a fresh checkout with Python 3.12+, Node.js 22, npm and uv installed, run `python3 smaller-talk/setup.py`. Restart Smaller Talk after registration. In a saved project chat, choose **Pane layout → Open Model View**. Create a design and choose **Add model to draft** to start with an agent, or **Import STL or 3MF** to load files locally.
+From a fresh checkout with Python 3.12+, Node.js 22, npm and uv installed, run `python3 smaller-talk/setup.py`. Restart Smaller Talk after registration. In Smaller Talk 0.9.4 or later, use **New chat in this project** beside a project with a folder, then **Pane layout → Open Model View**. Each chat gets its own design before the first message. Choose **Add model to draft** to start with an agent, or **Import STL or 3MF** to load files locally.
 
 The [panel guide](smaller-talk/README.md) covers updates, chat IDs and testing. The [development guide](docs/development.md) describes the full prerelease check. The independent viewer below needs neither the panel nor its modeling runtimes.
 

@@ -62,15 +62,21 @@ def register(path, config, replace=False):
     return "Registered"
 
 
-def main():
+def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT)
-    parser.add_argument("--chat-id", action="store_true", help="Opt into stable chat IDs on compatible hosts only")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--chat-id", action="store_true", default=True, help="Bind one design per chat (default, Smaller Talk 0.9.4+)")
+    mode.add_argument("--project-picker", dest="chat_id", action="store_false", help="Choose a design manually on folder-only hosts")
     parser.add_argument("--prepare-only", action="store_true", help="Build and check without registering a panel")
     parser.add_argument("--replace", action="store_true", help="Replace a different Model View registration")
-    args = parser.parse_args()
+    return parser.parse_args(argv)
+
+
+def main():
+    args = arguments()
     if sys.platform != "darwin" and args.data_dir == DEFAULT and not args.prepare_only:
-        parser.error("Specify the Smaller Talk data directory with --data-dir")
+        raise ValueError("Specify the Smaller Talk data directory with --data-dir")
     os.umask(0o077)
     run("npm", "ci", "--no-audit", "--no-fund")
     run("npm", "run", "build")
