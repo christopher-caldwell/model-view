@@ -189,6 +189,7 @@ function rebuildMarks(){
   if(item.edit!==viewed)continue
   for(const pick of item.picks){
    const b=document.createElement('button')
+   b.className='primary'
    b.textContent=item.number
    b.title=item.comment||'Annotation '+item.number
    b.setAttribute('aria-label','Annotation '+item.number+' · '+b.title)
@@ -527,6 +528,7 @@ function labels(){
  const base=head
  if(!standalone&&viewed===head&&!state.published.some(r=>r.edit===head)){
   const form=document.createElement('form'),input=document.createElement('input'),button=document.createElement('button')
+  button.className='primary'
   input.placeholder='Name this version';input.maxLength=160;input.required=true
   input.setAttribute('aria-label','Version name')
   button.textContent='Publish v'+(state.published.length+1)

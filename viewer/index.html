@@ -5,53 +5,96 @@ canvas{display:block;touch-action:none}header,footer{position:absolute;left:0;ri
 header{top:0;z-index:2}footer{bottom:0;justify-content:center;flex-direction:column}header>div{min-width:0}header small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 b{font-size:16px;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 small,code{display:block;color:#587080;font:12px -apple-system,sans-serif;margin-top:4px}
-nav,aside,#versions,section{pointer-events:auto;display:flex;align-items:center;padding:4px;background:#fffffff5;border:1px solid #d5dfe6;border-radius:13px;box-shadow:0 3px 12px #2333430c}
-button{appearance:none;-webkit-appearance:none;font:inherit;font-weight:500;color:inherit;background:transparent;border:0;border-radius:9px;padding:9px 12px;cursor:pointer;white-space:nowrap}
-button:hover{background:#edf3f6}button[aria-pressed=true],.primary{background:#203b50;color:white}
-button:disabled{opacity:.55}aside{padding:10px;gap:10px;flex-wrap:wrap;justify-content:center;max-width:100%}aside div{min-width:0;overflow-wrap:anywhere}#versions{padding:8px 10px}section{position:absolute;top:70px;right:16px;max-width:calc(100% - 32px);width:330px;max-height:55vh;overflow:auto;display:block;padding:8px}
-section button{display:block;white-space:normal;text-align:left;width:100%;overflow-wrap:anywhere}section button[aria-current=true]{background:#e1f4f1}section span{font-size:12px;color:#547080;display:block;margin-bottom:4px}
+nav,aside,section{pointer-events:auto;display:flex;align-items:center;padding:4px;background:#fffffff5;border:1px solid #d5dfe6;border-radius:13px;box-shadow:0 3px 12px #2333430c}
+/* Tailwind slate and teal palette, kept local for the offline viewer. */
+button{
+  --button-bg:#fff;
+  --button-hover:#f1f5f9;
+  --button-active:#e2e8f0;
+  --button-text:#0f172a;
+  --button-border:#cbd5e1;
+  appearance:none;
+  font:inherit;
+  font-weight:500;
+  line-height:18px;
+  color:var(--button-text);
+  background:var(--button-bg);
+  border:1px solid var(--button-border);
+  border-radius:6px;
+  padding:6px 10px;
+  cursor:pointer;
+  white-space:nowrap;
+}
+button.primary{
+  --button-bg:#334155;
+  --button-hover:#1e293b;
+  --button-active:#0f172a;
+  --button-text:#fff;
+  --button-border:transparent;
+}
+button.icon{
+  --button-bg:#f8fafc;
+  --button-hover:#e2e8f0;
+  --button-active:#cbd5e1;
+  display:inline-grid;
+  place-items:center;
+  flex:none;
+  width:32px;
+  height:32px;
+  padding:0;
+  font-size:18px;
+}
+button:is([aria-pressed=true],[aria-current=true],[aria-expanded=true]){
+  --button-bg:#ccfbf1;
+  --button-hover:#99f6e4;
+  --button-active:#5eead4;
+  --button-text:#134e4a;
+  --button-border:#5eead4;
+}
+button:enabled:hover{background:var(--button-hover)}
+button:enabled:active{background:var(--button-active)}
+button:focus-visible{outline:2px solid #0f766e;outline-offset:2px}
+button:disabled{background:#f1f5f9;color:#475569;border-color:#cbd5e1;cursor:not-allowed}
+aside{padding:10px;gap:10px;flex-wrap:wrap;justify-content:center;max-width:100%}aside div{min-width:0;overflow-wrap:anywhere}section{position:absolute;top:70px;right:16px;max-width:calc(100% - 32px);width:330px;max-height:55vh;overflow:auto;display:block;padding:8px}
+section button{display:block;white-space:normal;text-align:left;width:100%;overflow-wrap:anywhere}
+section button+button{margin-top:4px}section span{font-size:12px;display:block;margin-bottom:4px}
 #hint,#message{text-align:center;color:#476477;line-height:1.5;font-size:13px}#message:not(:empty){background:white;border-radius:8px;padding:8px}
 main{position:absolute;inset:24% 8%;display:grid;align-content:center;text-align:center;justify-items:center}
 main p{max-width:310px;margin:8px 0 22px;color:#52687a;line-height:1.55}
 h2{font-size:21px;margin:0}#historyActions{pointer-events:auto;background:white;border-radius:12px;padding:6px}#historyActions span{margin:0 8px}
 [hidden]{display:none!important}
-@media(max-width:480px){header,footer{padding:10px}button{padding:8px}b{font-size:14px}aside{gap:6px}#hint{font-size:12px}#historyActions span{display:block;margin:5px}}
+@media(max-width:480px){header,footer{padding:10px}b{font-size:14px}aside{gap:6px}#hint{font-size:12px}#historyActions span{display:block;margin:5px}}
 aside{position:fixed;z-index:1;display:block;width:min(296px,calc(100vw - 20px));padding:12px;border:1px solid #ccdbe1;border-radius:16px;background:#fff;box-shadow:0 12px 35px #16324420,0 2px 6px #1632440d;max-height:calc(100vh - 20px);overflow:auto}
 aside .row{display:flex;align-items:center;gap:8px}
 aside strong{min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere;flex:1}
 aside small{font-size:12px;margin:0;color:#607685}
 textarea{width:100%;display:block;resize:none;margin:10px 0;padding:9px 10px;font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;color:#172f42;background:#f7fafb;border:1px solid #dae4ea;border-radius:9px;outline:none}
 textarea:focus{border-color:#429b96;box-shadow:0 0 0 3px #00887d13;background:white}
-textarea::placeholder{color:#728696}aside button{font-size:13px;padding:7px 10px}
-#copy{margin-left:auto;background:#106e68}#copy:hover{background:#095b56}
-#clear{color:#4f6979}#pin{position:fixed;pointer-events:none;width:13px;height:13px;background:#007f77;border:2px solid white;border-radius:50%;box-shadow:0 1px 5px #18344b55;transform:translate(-50%,-50%)}
+textarea::placeholder{color:#728696}aside button{font-size:13px}
+#copy{margin-left:auto}
+#pin{position:fixed;pointer-events:none;width:13px;height:13px;background:#007f77;border:2px solid white;border-radius:50%;box-shadow:0 1px 5px #18344b55;transform:translate(-50%,-50%)}
 #picker{display:flex;align-items:center;position:relative;min-width:0;max-width:62%;gap:9px;border-radius:8px;padding:6px 9px;background:#eef3f6;color:#29495b;font-size:12px;font-weight:500}
 #sectionName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#picker:hover{background:#e2ebef}#picker:focus-within{outline:2px solid #429b96}
 #picker:after{content:"";flex:none;width:6px;height:6px;border:solid #506877;border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg);margin-right:2px}
 #picker.single:after{display:none}#picker.single:hover{background:none}
 #scopes{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:inherit}
 #count{white-space:nowrap}
-#clear{margin-left:-5px}
-nav button{font-size:19px;line-height:20px}nav button:disabled{opacity:.35;cursor:default}
+nav{gap:4px}
 section h3{font-size:12px;font-weight:600;color:#617888;margin:14px 10px 5px}
 section form{display:flex;gap:5px;padding:5px}section input{min-width:0;flex:1;color:inherit;background:#f6fafb;border:1px solid #d6e1e8;border-radius:8px;padding:8px;font:inherit}
-section form button{width:auto;background:#106e68;color:white}section form button:hover{background:#095b56}
-#versions{margin-left:auto}#historyActions{box-shadow:0 2px 8px #2342}
+section form button{width:auto}
+#versions{margin-left:auto;pointer-events:auto}#historyActions{box-shadow:0 2px 8px #2342}
 #tools{margin:7px 0 -3px;gap:4px;flex-wrap:wrap}
 #tools #visibility{gap:4px}
 #dimensions{font-size:12px;line-height:1.5;color:#355368;padding-top:10px;white-space:pre-line}
-#tools button{color:#425d73;font-size:12px;padding:5px 8px;background:#f1f5f8}
-#tools button:hover{background:#e2ebef}
-#showAll{pointer-events:auto;background:white;border:1px solid #cddbe5;box-shadow:0 2px 8px #16324412;font-size:13px}
-#showAll span{color:#587080;margin-right:10px}
-#showAll:hover{background:#f6fafc}
-@media(max-width:365px){header{gap:4px;padding:8px}nav button{padding:6px}#versions{padding:7px}header small{display:none}}
+#tools button{font-size:12px;padding:4px 8px}
+#showAll{pointer-events:auto;box-shadow:0 2px 8px #16324412;font-size:13px}
+#showAll span{margin-right:10px}
+@media(max-width:365px){header{gap:4px;padding:8px}nav button.icon{width:28px;height:28px}#versions{padding-inline:7px}header small{display:none}}
 #marks{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-#marks button{position:absolute;left:0;top:0;pointer-events:auto;border-radius:50%;background:#114e60;color:white;border:2px solid white;box-shadow:0 1px 5px #122b4360;padding:0;width:25px;height:25px;font:bold 12px system-ui}
-#marks button:hover,#marks button[aria-pressed=true]{background:#00796f;box-shadow:0 0 0 3px #009f9040}
+#marks button{position:absolute;left:0;top:0;pointer-events:auto;border-radius:50%;border:2px solid white;box-shadow:0 1px 5px #122b4360;padding:0;width:25px;height:25px;font:bold 12px system-ui}
 #review{pointer-events:auto;background:white;box-shadow:0 3px 16px #1233;border-radius:12px;padding:4px 5px 4px 14px;display:flex;align-items:center;gap:8px;max-width:min(440px,100%);font-size:13px;line-height:1.45}
 #review span{overflow-wrap:anywhere;white-space:pre-wrap;max-height:20vh;overflow:auto}
-#review button{font-size:18px}
 #exportDialog{color:inherit;width:min(350px,94vw);border:1px solid #ccdbe1;border-radius:16px;padding:18px;box-shadow:0 14px 48px #16324430;overflow-wrap:anywhere}
 #exportDialog::backdrop{background:#14273836}
 #exportDialog h2{font-size:17px}
@@ -63,26 +106,25 @@ section form button{width:auto;background:#106e68;color:white}section form butto
 #exportParts input{accent-color:#0a766e;flex-shrink:0}
 #exportDialog p{font-size:13px;color:#506878;line-height:1.5}
 #exportDialog [role=status]:empty{display:none}
-#exportDialog button.primary,#revealExport{background:#0c736c;color:white}
-#toggleParts{font-size:13px;color:#0c736c}
+#toggleParts{font-size:13px}
 #printerSettings{margin-top:12px;padding:10px;background:#f4f8f9;border-radius:10px}
 #printerSettings summary{cursor:pointer;color:#155f5b;font-size:13px;line-height:1.5}
 #printerSettings label{display:block;margin-top:8px;font-size:12px;color:#506878}
 #printerSettings select{width:100%;margin-top:4px;background:white;font-size:13px;color:#233648}
-#printerSettings button{padding:9px 0;color:#0c736c;font-size:13px}
+#printerSettings button{margin-top:8px;font-size:13px}
 #printerSettings small{line-height:1.4}
 #exportDialog:has(details[open]) #exportParts{max-height:18vh}
-#importFile{margin-top:10px;border:1px solid #bed0da;background:#ffffffd9}
+#importFile{margin-top:10px}
 main.dragging{outline:2px dashed #0c736c;border-radius:18px}
 #status{max-width:320px;overflow-wrap:anywhere;line-height:1.5}
 #exportParts .plate{font-weight:600;color:#506878;font-size:12px;margin-top:8px}
 </style>
 <header><div><b>Model View</b><small>Local workspace</small></div>
 <button hidden id="versions" aria-expanded="false">Versions</button>
-<nav hidden><button hidden id="play" title="Play motion" aria-label="Play motion">▶</button><button id="center" title="Center model" aria-label="Center model"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" style="vertical-align:middle"><circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg></button><button id="undo" title="Undo edit" aria-label="Undo edit">↶</button><button id="redo" title="Redo edit" aria-label="Redo edit">↷</button><button id="export" aria-label="Export parts" title="Export parts"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></button></nav>
+<nav hidden><button hidden class="icon" id="play" title="Play motion" aria-label="Play motion">▶</button><button class="icon" id="center" title="Center model" aria-label="Center model"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" style="vertical-align:middle"><circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg></button><button class="icon" id="undo" title="Undo edit" aria-label="Undo edit">↶</button><button class="icon" id="redo" title="Redo edit" aria-label="Redo edit">↷</button><button class="icon" id="export" aria-label="Export parts" title="Export parts"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></button></nav>
 <section hidden aria-label="Version history"></section></header>
 <main hidden><h2>Start a model in this chat</h2><p>Attach the model context, then describe what you want. The first draft will appear here.</p><button class="primary" id="start">Add model to draft</button><button id="importFile">Import STL or 3MF</button><input hidden type="file" id="meshFile" accept=".stl,.3mf"><small id="status"></small></main>
-<div id="marks"></div><footer><div id="review" hidden><span></span><button aria-label="Close annotation">×</button></div><button hidden id="showAll"><span></span>Show all</button><div id="message" role="status"></div>
+<div id="marks"></div><footer><div id="review" hidden><span></span><button class="icon" aria-label="Close annotation">×</button></div><button hidden id="showAll"><span></span>Show all</button><div id="message" role="status"></div>
 <div id="historyActions" hidden><span></span><button id="latest">Show latest</button><button id="restore" class="primary">Restore</button></div>
 <span id="hint" hidden>Click to select · Drag to orbit · Shift-drag to pan</span></footer>
 <div id="pin" hidden></div>
@@ -112,6 +154,6 @@ main.dragging{outline:2px dashed #0c736c;border-radius:18px}
 <p id="exportHint">Parts keep their orientation and sit separately at bed level. Check orientation, bed fit and supports in your slicer.</p>
 </fieldset>
 <p role="status"></p>
-<div class="line"><button id="cancelExport">Cancel</button><button class="primary">Save 3MF</button><button id="revealExport" hidden>Show in Finder</button></div>
+<div class="line"><button id="cancelExport">Cancel</button><button class="primary">Save 3MF</button><button class="primary" id="revealExport" hidden>Show in Finder</button></div>
 </dialog>
 <script src="/app.js"></script></html>
