@@ -10,7 +10,16 @@ In an **existing saved chat in a project with a folder**, choose **Pane layout â
 
 The release sends the project path only. The picker keeps a separate local store per resolved folder path. Chats sharing that folder see the same list. Moving a folder changes its lookup key. Reload keeps the same design. Close and reopen the pane to choose again. The adapter leaves the chat extension slot free. Draft notes can be removed and recreated. Editing a saved attachment, synchronized pins and automatic per-chat selection require host support. Preview designs remain in their own store.
 
-For development, rebuild the viewer with `npm run build` and reload the pane. Close and reopen the pane after Python changes. Run `node tests/project-picker.cjs` with Chrome installed to test the release protocol.
+For development, rebuild the viewer with `npm run build` and reload the pane. Close and reopen the pane after Python changes. Restart Smaller Talk only when changing registration. No Preview installation is needed for this workflow.
+
+From the checkout root, run `npm run test:release` with Chrome installed. To check a trusted local registration on macOS, run the following.
+
+```sh
+npm run build
+npm run test:release -- "$HOME/Library/Application Support/SmallerTalk/panels/model-view.json"
+```
+
+The test checks that the manifest points to this checkout and launches its configured Python with a temporary store. It simulates the release host in Chrome, checks the served bundle against the build, saves a test edit, attaches a comment, reopens the design and checks folder isolation. It cannot verify the native menu, composer or divider. For those, use a disposable project in the actual target build. Verify the panel opens, the draft receives a note and the divider moves both ways after reaching the composer minimum width. On hosts supporting new project drafts, also check opening before the first message and keeping the same design after sending.
 
 ## Preview registration
 
