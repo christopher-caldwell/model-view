@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""Local agent tool. Model scripts run separately and explicitly, never on panel open."""
+
+from pathlib import Path
+import hashlib, sys, json, argparse, secrets, webbrowser, shlex, os
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from history import Store, require, surface_labels
+
+HERE = Path(__file__).resolve().parent
+VIEWER = HERE.parent / "viewer"
+DEFAULT = Path.home() / ".model-view"
+
+
+def send(msg):
+    print(json.dumps(msg, ensure_ascii=False), flush=True)
+
+
+def resolve_mark(store, model, key, number):
+    # Only replay a local selection against its own immutable mesh.
+    try:
+        require(
+            isinstance(key, str)
+            and len(key) == 24
+            and all(c in "0123456789abcdef" for c in key),
+            "Bad key",
+        )
+        path = store.folder / "Selections" / (key + ".json")
+        require(
+            not path.is_symlink() and path.is_file() and path.stat().st_size <= 262144,
+            "Bad file",
+        )
+        raw = path.read_bytes()
+        # Initial picks use a digest, edited notes use random snapshot IDs.
+        packet = json.loads(raw)
+        v = packet.get("edit", packet.get("version"))
+        require(
+            packet["model"] == model
+            and type(v) == int
+            and packet["mesh"] == store.version(model, v)["mesh"],
+            "Wrong edit",
+        )
+        fields = {
+            "ref",
+            "scope",
+            "shape",
+            "surface",
+            "feature",
+            "localMm",
+            "assemblyMm",
+            "right",
+            "towardViewer",
+        }
+        picks = [{k: x for k, x in p.items() if k in fields} for p in packet["picks"]]
+        store.packet(model, v, picks)
+        return dict(
+            key=key,
+            number=number,
+            edit=v,
+            picks=picks,
+            comment=packet.get("comment", ""),
+        )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        IndexError,
+        OverflowError,
+    ):
+        return None
+
+
+def serve(store, model, adapter=None, *, browser=True):
+    if not (VIEWER / "app.js").is_file():
+        raise ValueError("Run npm run build first")
+    delivered = 0
+    token = secrets.token_hex(24)
+    cmd = shlex.join(
+        [
+            sys.executable,
+            str(HERE / "model.py"),
+            "--store",
+            str(store.folder),
+            "--model",
+            model,
+        ]
+    )
+
+    def context(v, picks, comment):
+        require(
+            isinstance(comment, str)
+            and len(comment) <= 1200
+            and all(c in "\n\t" or c.isprintable() or ord(c) > 159 for c in comment),
+            "Invalid annotation",
+        )
+        comment = comment.strip()
+        require(not comment or picks, "Select geometry for a comment")
+        packet = (
+            store.packet(model, v, picks)
+            if picks
+            else dict(model=model, version=v, picks=[])
+        )
+        state = store.status(model)
+        head = state["head"]
+        require(v or not head, "Select the current design")
+        title = store.version(model, v)["title"] if v else "New model"
+        release = next(
+            (r["number"] for r in state["published"] if r["edit"] == v), None
+        )
+        label = "Model context"
+        if len(picks) > 1:
+            label = f"{len(picks)} points"
+        elif picks:
+            pick = picks[0]
+            label = " · ".join(pick["ref"].split("/")[2:])
+            if pick.get("scope") == "feature":
+                label = packet["picks"][0]["selection"]["label"]
+            if pick.get("scope") == "face":
+                label = (
+                    pick["ref"].split("/")[2]
+                    + " · "
+                    + packet["picks"][0]["surfaceLabel"]
+                )
+            if pick.get("scope") == "assembly":
+                label = "Assembly"
+        heading = (
+            f"{title} · v{release} · {label}"
+            if release
+            else f"{label.replace(' · ', ' ')} · Draft"
+            if v
+            else title
+        )[:150]
+        packet.update(edit=v, publishedVersion=release)
+        if comment:
+            packet["comment"] = comment
+        packet.update(
+            currentAtCapture=head, tool=cmd, guide=str(HERE.parent / "docs/agent.md")
+        )
+        raw = json.dumps(packet, separators=(",", ":")).encode()
+        folder = store.folder / "Selections"
+        folder.mkdir(exist_ok=True)
+        snapshot = folder / (hashlib.sha256(raw).hexdigest()[:24] + ".json")
+        try:
+            with snapshot.open("xb") as file:
+                file.write(raw)
+        except FileExistsError:
+            require(snapshot.read_bytes() == raw, "Selection snapshot mismatch")
+        adapter.draft(snapshot, heading, comment)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, data, status=200, mime="application/json"):
+            if not isinstance(data, bytes):
+                data = json.dumps(data).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.headers.get("Host") != host:
+                return self.reply({}, 403)
+            if self.path == "/":
+                page = (
+                    (VIEWER / "index.html").read_text().replace("SESSION_TOKEN", token)
+                )
+                return self.reply(page.encode(), mime="text/html; charset=utf-8")
+            if self.path == "/app.js":
+                return self.reply(
+                    (VIEWER / "app.js").read_bytes(), mime="text/javascript"
+                )
+            self.reply({}, 404)
+
+        def do_POST(self):
+            if (
+                self.headers.get("Host") != host
+                or self.headers.get("Origin") != origin
+                or self.headers.get("X-Panel") != token
+            ):
+                return self.reply({}, 403)
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                require(0 < length <= 16384, "Bad request")
+                data = json.loads(self.rfile.read(length))
+                v = data.get("v")
+                if adapter is None and self.path not in ("/scene", "/history"):
+                    return self.reply({}, 403)
+                if self.path == "/marks":
+                    nonlocal delivered
+                    serial, keys, review, generation = adapter.marks
+                    if generation <= delivered:
+                        review = None
+                    if data.get("serial") == serial:
+                        return self.reply(dict(serial=serial))
+                    notes = [
+                        resolve_mark(store, model, k, i) for i, k in enumerate(keys, 1)
+                    ]
+                    target = resolve_mark(store, model, *review) if review else None
+                    self.reply(
+                        dict(
+                            serial=serial,
+                            notes=list(filter(None, notes)),
+                            generation=generation,
+                            review=target,
+                            missing=bool(review and not target),
+                        )
+                    )
+                    delivered = generation
+                    return
+                if self.path == "/history":
+                    status = store.status(model)
+                    path = (
+                        store.motion_path(model, status["head"])
+                        if status["head"]
+                        else None
+                    )
+                    stamp = (
+                        str(path.stat().st_mtime_ns) if path and path.is_file() else ""
+                    )
+                    return self.reply(
+                        dict(
+                            model=model,
+                            annotations=adapter is not None,
+                            motionStamp=stamp,
+                            **status,
+                        )
+                    )
+                if self.path == "/scene":
+                    scene = store.scene(model, v)
+                    scene["surfaceLabels"] = {
+                        shape: surface_labels(scene, shape) for shape in scene["shapes"]
+                    }
+                    return self.reply(scene)
+                if self.path == "/publish":
+                    return self.reply(
+                        dict(number=store.publish(model, data["base"], data["label"]))
+                    )
+                if self.path in ("/undo", "/redo"):
+                    return self.reply(
+                        dict(v=store.move(model, data["base"], self.path[1:]))
+                    )
+                if self.path == "/restore":
+                    return self.reply(dict(v=store.restore(model, data["base"], v)))
+                if self.path == "/draft":
+                    context(v, data["picks"], data.get("comment", ""))
+                    return self.reply({"ok": True})
+                self.reply({}, 404)
+            except (ValueError, TypeError, KeyError, AttributeError, IndexError) as err:
+                self.reply(dict(error=str(err)[:120]), 409)
+
+    class Local(HTTPServer):
+        def get_request(self):
+            conn, addr = super().get_request()
+            conn.settimeout(2)
+            return conn, addr
+
+    with Local(("127.0.0.1", 0), Handler) as server:
+        host = "127.0.0.1:" + str(server.server_port)
+        origin = "http://" + host
+        if adapter is None:
+            print(origin, flush=True)
+            if browser:
+                webbrowser.open(origin)
+        else:
+            adapter.ready(origin + "/", server.shutdown)
+        server.serve_forever(0.1)
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--store", type=Path, default=DEFAULT)
+    parser.add_argument("--model")
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("history")
+    sub.add_parser("init").add_argument(
+        "--id", help="Stable project UUID for idempotent binding"
+    )
+    sub.add_parser("open").add_argument("--no-browser", action="store_true")
+    for name in ["publish", "undo", "redo"]:
+        command = sub.add_parser(name)
+        command.add_argument("--base", type=int, required=True)
+        if name == "publish":
+            command.add_argument("--label", required=True)
+    motion = sub.add_parser(
+        "motion", help="Attach local playback metadata to the current geometry"
+    )
+    motion.add_argument("--base", required=True, type=int)
+    motion.add_argument("--file", type=Path, required=True)
+    refs = sub.add_parser(
+        "references", help="Prepare photos, fit cameras or compare geometry"
+    )
+    refs.epilog = "prepare SET PHOTOS... | fit SET MESH OUTPUT | compare SET MESH OUTPUT --lock REPORT [--points CHANGES]. See docs/agent.md for landmarks."
+    refs.add_argument("options", nargs=argparse.REMAINDER)
+    analysis = sub.add_parser("analyze", help="Read-only geometry checks")
+    analysis.add_argument("options", nargs=argparse.REMAINDER)
+    pub = sub.add_parser("save")
+    for key in ["title", "note", "source", "scene", "base"]:
+        pub.add_argument("--" + key, required=True, type=int if key == "base" else str)
+    for action in ["source", "scene", "restore"]:
+        subp = sub.add_parser(action)
+        subp.add_argument("version", type=int)
+        if action == "restore":
+            subp.add_argument("--base", required=True, type=int)
+    args = parser.parse_args()
+    if args.action in ("references", "analyze"):
+        script = HERE / (
+            "references.py" if args.action == "references" else "analysis_tools.py"
+        )
+        if args.action == "analyze":
+            if not args.model:
+                parser.error("Use the attached model prefix")
+            args.options = [
+                "--store",
+                str(args.store),
+                "--model",
+                args.model,
+                *args.options,
+            ]
+        python = os.environ.get("MODEL_VIEW_ANALYSIS_PYTHON") or sys.executable
+        os.execv(str(python), [str(python), str(script), *args.options])
+    store = Store(args.store)
+    model = args.model
+    if args.action == "init":
+        from uuid import uuid4
+
+        key = args.id or str(uuid4())
+        return send(dict(id=key, model=store.bind(key)))
+    require(
+        model
+        and store.db.execute(
+            "SELECT 1 FROM bindings WHERE model=?", (model,)
+        ).fetchone(),
+        "Use --model with an existing model ID",
+    )
+    if args.action == "motion":
+        path = args.file.resolve(strict=True)
+        require(
+            path.is_file()
+            and path.stat().st_size <= 65536
+            and not any(x == ".env" or x.startswith(".env.") for x in path.parts),
+            "Invalid motion file",
+        )
+        spec = json.loads(path.read_text())
+        store.set_motion(model, args.base, spec)
+        return send(
+            dict(edit=args.base, motion=store.scene(model, args.base)["motion"])
+        )
+    if args.action == "open":
+        return serve(store, model, browser=not args.no_browser)
+    if args.action == "history":
+        return send(store.status(model))
+    if args.action == "publish":
+        return send(
+            dict(published=store.publish(model, args.base, args.label), edit=args.base)
+        )
+    if args.action in ("undo", "redo"):
+        return send(dict(edit=store.move(model, args.base, args.action)))
+    if args.action == "scene":
+        return send(store.scene(model, args.version))
+    if args.action == "save":
+
+        def read_file(filename, limit):
+            p = Path(filename).resolve(strict=True)
+            require(
+                p.is_file()
+                and p.stat().st_size <= limit
+                and not any(x == ".env" or x.startswith(".env.") for x in p.parts),
+                "Invalid input path",
+            )
+            return p.read_bytes()
+
+        version = store.save(
+            model,
+            args.base,
+            args.title,
+            args.note,
+            read_file(args.source, 2**20),
+            read_file(args.scene, 32 * 2**20),
+        )
+    elif args.action == "restore":
+        version = store.restore(model, args.base, args.version)
+    else:
+        key = "mesh" if args.action == "scene" else "source"
+        sys.stdout.buffer.write(store.read(store.version(model, args.version)[key]))
+        return
+    send(dict(model=model, edit=version))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        sys.exit(str(exc))

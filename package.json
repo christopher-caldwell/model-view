@@ -1,0 +1,17 @@
+{
+  "name": "model-view",
+  "private": true,
+  "scripts": {
+    "build": "esbuild viewer/live.js --bundle --minify --outfile=viewer/app.js",
+    "test": "PYTHONPATH=backend python3 -m unittest discover -s tests -p 'test_history.py' && PYTHONPATH=backend python3 -m unittest discover -s tests -p 'test_surface_names.py' && node tests/test_motion.mjs",
+    "test:panel": "node smaller-talk/smoke.cjs",
+    "test:viewer": "node tests/inspection.cjs"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1"
+  }
+}

@@ -1,0 +1,639 @@
+import {rotor} from './motion.mjs'
+import {componentColors} from './appearance.mjs'
+import * as T from 'three'
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+
+const $=s=>document.querySelector(s), scene=new T.Scene(),cam=new T.OrthographicCamera(-70,70,70,-70,1,800)
+cam.up.set(0,0,1);cam.position.set(89,-165,162)
+const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
+renderer.setPixelRatio(Math.min(devicePixelRatio,2))
+const canvas=document.body.appendChild(renderer.domElement),orbit=new OrbitControls(cam,canvas)
+orbit.target.set(0,0,5);orbit.enablePan=true;orbit.screenSpacePanning=true;orbit.minZoom=.45;orbit.maxZoom=8;orbit.update()
+scene.add(new T.HemisphereLight(0xffffff,0xd4e1ef,1.65))
+for(const [x,y,z,i] of [[-70,-60,110,2.1],[80,50,55,1.1]]){
+ const light=new T.DirectionalLight(0xffffff,i);light.position.set(x,y,z);scene.add(light)
+}
+const faces=[], ray=new T.Raycaster(), geometries=new Map(), markers=new T.Group()
+scene.add(markers)
+const assembly=new T.Group()
+scene.add(assembly)
+let prefix='',span=68,center=new T.Vector3(),viewed=0,head=0,rows=[],modelId,standalone=true,sequence=0
+let colors=new Map(),pickable=[]
+const parts=new Map()
+const hiddenParts=new Set()
+const play=$('#play')
+let drives=[],elapsed=0,frame=0,previousTime=0
+function pause(){
+ cancelAnimationFrame(frame);frame=0
+ play.textContent='▶';play.title='Play motion';play.setAttribute('aria-label',play.title)
+}
+function tick(now){
+ elapsed+=Math.min(100,now-previousTime)/1000;previousTime=now
+ drives.forEach(move=>move(elapsed))
+ renderer.render(scene,cam);placeMarks()
+ frame=requestAnimationFrame(tick)
+}
+play.onclick=()=>{
+ if(frame)return pause()
+ if(selected.length||pending||!drives.length)return
+ hover=null;render()
+ play.textContent='Ⅱ';play.title='Pause motion';play.setAttribute('aria-label',play.title)
+ previousTime=performance.now();frame=requestAnimationFrame(tick)
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
+function anchor(pick){
+ const root=parts.get(pick.ref.split('/')[2])
+ return new T.Vector3().fromArray(pick.localMm).applyMatrix4(root.matrixWorld)
+}
+function display(model,v,keepView){
+ pause();drives=[];elapsed=0;play.hidden=!model.motion
+ colors=componentColors(model,colors)
+ parts.clear()
+ hiddenParts.clear()
+ features=model.features||{}
+ surfaceLabels=model.surfaceLabels||{}
+ shapes=model.shapes
+ multipleParts=Object.keys(model.instances).length>1
+ const previous=span
+ const wasOpen=!!viewed
+ for(const m of faces){m.material.dispose();m.children[0].material.dispose()}
+ for(const pair of geometries.values())pair.forEach(g=>g.dispose())
+ faces.length=0;geometries.clear();assembly.clear()
+ prefix=modelId+'/'+v+'/'
+ for(const [p,{shape,origin,yaw}] of Object.entries(model.instances)){
+ const root=new T.Group()
+ parts.set(p,root)
+ root.position.fromArray(origin)
+ root.rotation.z=yaw*Math.PI/180
+ root.updateMatrix()
+ root.userData.rest=root.matrix.clone()
+ if(model.motion?.[p])drives.push(rotor(root,model.motion[p]))
+ assembly.add(root)
+ const color=colors.get(p)
+ for(const [f,[type,vertices,index]] of Object.entries(model.shapes[shape])){
+  const key=shape+'/'+f
+  if(!geometries.has(key)){
+   const g=new T.BufferGeometry()
+   g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+   g.setIndex(index)
+   g.computeVertexNormals()
+   geometries.set(key,[g,new T.EdgesGeometry(g,32)])
+  }
+  const [g,edges]=geometries.get(key)
+  const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.52,metalness:.16}))
+  mesh.userData={p,f,color,type,shape}
+  faces.push(mesh)
+  root.add(mesh)
+  mesh.add(new T.LineSegments(edges,new T.LineBasicMaterial({color:0x152d42,transparent:true,opacity:.29})))
+ }
+}
+ syncVisibility()
+ const bounds=new T.Box3().setFromObject(assembly)
+ const old=center.clone()
+ bounds.getCenter(center)
+ span=Math.max(.01,bounds.getSize(new T.Vector3()).length()*.65)
+ if(keepView)span=previous
+ else if(!wasOpen||span>previous*3||span<previous/3){
+  cam.position.copy(center).addScaledVector(new T.Vector3(89,-165,162).normalize(),span*3)
+  orbit.target.copy(center);cam.zoom=1
+ }else{
+  const delta=center.clone().sub(old)
+  cam.position.add(delta);orbit.target.add(delta)
+  // Translate camera and target together so a refresh preserves the pan and viewing angle.
+  span=previous
+ }
+ cam.near=span*.001;cam.far=span*12
+ viewed=v;selected=[];down=null
+ review=null;rebuildMarks()
+ if(!keepView)orbit.update()
+ resize();update()
+}
+const panel=document.querySelector('meta[name="panel"]')?.content
+const action=$('#copy'),editor=$('aside'),note=$('#comment'),pin=$('#pin')
+let saving=false
+function positionEditor(){
+ if(editor.hidden||!selected.length)return
+ const point=anchor(selected.at(-1)).project(cam)
+ const x=(point.x+1)*innerWidth/2,y=(1-point.y)*innerHeight/2
+ const w=editor.offsetWidth,h=editor.offsetHeight
+ const above=y-22-h,below=y+22
+ const top=below+h<innerHeight-54||above<70&&below+h<innerHeight-10?below:above
+ const left=x+w+32<innerWidth?x+22:x-w-32>0?x-w-22:x-w/2
+ pin.style.left=x+'px';pin.style.top=y+'px'
+ editor.style.left=Math.max(10,Math.min(left,innerWidth-w-10))+'px'
+ editor.style.top=Math.max(10,Math.min(top,innerHeight-h-10))+'px'
+}
+// The visibility controls affect only this view, never the saved scene or attachment scope.
+function syncVisibility(){
+ for(const [id,root] of parts)root.visible=!hiddenParts.has(id)
+ // Three's raycaster also intersects invisible meshes.
+ pickable=faces.filter(mesh=>mesh.parent.visible)
+ $('#showAll').hidden=!hiddenParts.size
+ $('#showAll span').textContent=hiddenParts.size+' hidden'
+}
+function selectedParts(){
+ return new Set(selected.map(p=>p.ref.split('/')[2]))
+}
+function visibilityControls(){
+ const targets=selectedParts()
+ const available=parts.size-hiddenParts.size
+ $('#visibility').hidden=!multipleParts||!targets.size||targets.size>=available||
+   selected.some(p=>p.scope==='assembly')
+ const label=targets.size>1?targets.size+' parts':'part'
+ for(const [id,verb] of [['#hidePart','Hide'],['#isolate','Isolate']]){
+  const button=$(id)
+  button.textContent=verb+' '+label
+  button.disabled=saving||!!note.value.trim()
+  button.title=button.disabled?'Save or cancel this note first':verb+' '+[...targets].map(id=>id.replace(/[_.-]+/g,' ')).join(', ')
+ }
+}
+function setVisibility(isolate){
+ if(blocked()||$('#visibility').hidden)return
+ const targets=selectedParts()
+ for(const id of parts.keys())if(targets.has(id)!==isolate)hiddenParts.add(id)
+ syncVisibility()
+ choose(null,false,true)
+}
+$('#hidePart').onclick=()=>setVisibility(false)
+$('#isolate').onclick=()=>setVisibility(true)
+$('#showAll').onclick=()=>{
+ hiddenParts.clear()
+ syncVisibility()
+ update()
+}
+function buttonLabel(){
+ visibilityControls()
+ action.textContent=(note.value.trim()?'Add note':'Attach only')
+}
+note.oninput=buttonLabel
+note.onkeydown=e=>{
+ if(e.isComposing)return
+ if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();action.click()}
+}
+let surfaceLabels={},shapes={},multipleParts=false,features={}, selected=[], hover, down
+
+const round=v=>v.toArray().map(n=>+n.toFixed(5))
+const ref=(d,scope)=>prefix+d.p+(scope==='face'?'/'+d.f:'')
+let drafts=[],review=null,serial=0,generation=0,reading=false,queued=null
+const layer=$('#marks'),card=$('#review')
+function rebuildMarks(){
+ layer.replaceChildren()
+ const items=review&&!review.draft?[review]:drafts
+ for(const item of items){
+  if(item.edit!==viewed)continue
+  for(const pick of item.picks){
+   const b=document.createElement('button')
+   b.textContent=item.number
+   b.title=item.comment||'Annotation '+item.number
+   b.setAttribute('aria-label','Annotation '+item.number+' · '+b.title)
+   b.setAttribute('aria-pressed',String(review?.key===item.key))
+   b.pick=pick
+   b.onclick=()=>inspect(item,drafts.includes(item))
+   layer.append(b)
+  }
+ }
+ card.hidden=!review
+ $('#review span').textContent=review?review.number+' · '+(review.comment||'Selected geometry'):''
+ $('#hint').hidden=!viewed||!!selected.length||!!review
+}
+function placeMarks(){
+ const used=[]
+ for(const b of layer.children){
+  const p=anchor(b.pick).project(cam)
+  b.hidden=hiddenParts.has(b.pick.ref.split('/')[2])||Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))>1
+  if(b.hidden)continue
+  const x=(1+p.x)*innerWidth/2,y=(1-p.y)*innerHeight/2
+  let u,v
+  for(let i=0;i<96;i++){
+   const r=21+29*Math.floor(i/8),a=(i-1)*Math.PI/4
+   u=Math.max(14,Math.min(innerWidth-14,x+r*Math.cos(a)))
+   v=Math.max(14,Math.min(innerHeight-14,y+r*Math.sin(a)))
+   if(used.every(([s,t])=>Math.hypot(s-u,t-v)>27))break
+  }
+  used.push([u,v])
+  b.style.transform='translate('+(u-12.5)+'px,'+(v-12.5)+'px)'
+ }
+}
+function dismiss(){
+ review=null;rebuildMarks();render()
+}
+$('#review button').onclick=dismiss
+async function inspect(item,draft){
+ if(pending||changing||blocked())return
+ if(viewed!==item.edit)await show(item.edit,true)
+ if(viewed!==item.edit||pending)return
+ if(selected.length)choose(null,false,true)
+ pause()
+ review={...item,draft}
+ hover=null;msg.textContent=''
+ rebuildMarks();render()
+ if(!layer.querySelector('button[aria-pressed=true]:not([hidden])')){
+  msg.textContent=item.picks.every(p=>hiddenParts.has(p.ref.split('/')[2]))?'Selection hidden. Use Show all.':'Selection outside the view.'
+ }
+}
+async function readMarks(){
+ if(standalone||!viewed||reading||pending||changing||dragging)return
+ reading=true
+ try{
+  const next=queued||await api('marks',{serial})
+  if(next.serial===serial)return
+  if(pending||changing||dragging){queued=next;return}
+  queued=null
+  serial=next.serial;drafts=next.notes
+  if(review?.draft){
+   const match=drafts.find(n=>n.key===review.key)
+   review=match?{...match,draft:true}:null
+  }
+  rebuildMarks();render()
+  if(next.generation!==generation){
+   generation=next.generation
+   if(next.missing){dismiss();msg.textContent='This annotation is unavailable.'}
+   else if(next.review)await inspect(next.review,drafts.some(n=>n.key===next.review.key))
+  }
+ }catch(e){report(e)}finally{reading=false}
+}
+
+function render(){
+ const active=new Set()
+ let all=false
+ for(const pick of review?.picks||selected){
+  if(pick.scope==='assembly')all=true
+  else if(pick.scope==='feature'){
+   for(const f of features[pick.shape][pick.feature].faces)active.add(pick.ref+'/'+f)
+  }else active.add(pick.ref)
+ }
+ for(const m of faces){
+  const d=m.userData
+  const chosen=all||active.has(ref(d,'part'))||active.has(ref(d,'face'))
+  m.material.color.set(chosen?0x00b8a8:ref(d,'part')===hover?.ref?0x7adcd4:d.color)
+ }
+ markers.children.forEach(m=>m.scale.setScalar(5*(cam.top-cam.bottom)/innerHeight/cam.zoom))
+ renderer.render(scene,cam);placeMarks();positionEditor()
+}
+function resize(){
+ const h=Math.max(span*1.1,span*innerHeight/innerWidth),w=h*innerWidth/innerHeight
+ Object.assign(cam,{left:-w,right:w,top:h,bottom:-h});cam.updateProjectionMatrix()
+ renderer.setSize(innerWidth,innerHeight);render()
+}
+orbit.addEventListener('change',render);onresize=resize;resize()
+function hit(e){
+ ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},cam)
+ const h=ray.intersectObjects(pickable,false)[0]
+ if(!h)return
+ const d=h.object.userData
+ const local=h.object.worldToLocal(h.point.clone())
+ // Keep the precise hit for narrowing the selection in the dropdown.
+ return {ref:ref(d,'part'),scope:'part',surface:d.f,shape:d.shape,localMm:round(local),
+  assemblyMm:round(local.clone().applyMatrix4(h.object.parent.userData.rest)),right:round(new T.Vector3().setFromMatrixColumn(cam.matrixWorld,0)),
+  towardViewer:round(new T.Vector3().setFromMatrixColumn(cam.matrixWorld,2))}
+}
+const dot=new T.SphereGeometry(1,16,12), ink=new T.MeshBasicMaterial({color:0xfff4ce})
+function partName(pick){
+ const part=pick.ref.split('/')[2].replace(/[_.-]+/g,' ').trim()||pick.shape
+ return part[0].toUpperCase()+part.slice(1)
+}
+// Keep the clicked point separate from the current dropdown target.
+const origins=new WeakMap()
+function scopes(pick){
+ const groups=features[pick.shape]||{},labels=surfaceLabels[pick.shape]||{}
+ const surfaces=Object.keys(shapes[pick.shape])
+ const original=origins.get(pick).surface
+ const options=[{scope:'part',label:'Entire part'}]
+ if(surfaces.length>1)options.push({scope:'face',surface:original,label:labels[original]||'Surface'})
+ if(multipleParts)options.push({scope:'assembly',label:'Whole assembly'})
+ const prefix=partName(pick)+' '
+ const lineage=node=>{
+  const names=[]
+  while(node.parent){
+   node=groups[node.parent]
+   if(node.faces.length<surfaces.length)names.unshift(node.label)
+  }
+  return names.join(' › ')
+ }
+ const entries=Object.entries(groups).sort((a,b)=>lineage(a[1]).localeCompare(lineage(b[1])))
+ for(const [feature,node] of entries){
+  if(node.faces.length===surfaces.length)continue
+  const label=node.label
+  options.push({scope:'feature',feature,group:node.inferred?'Suggested sections':lineage(node)||'Sections',label:label.toLowerCase().startsWith(prefix.toLowerCase())?
+   label[prefix.length].toUpperCase()+label.slice(prefix.length+1):label})
+ }
+ for(const surface of surfaces){
+  if(surface!==original)options.push({scope:'face',surface,group:'Other faces',label:labels[surface]||surface})
+ }
+ return options
+}
+// A triangle center lies on the mesh even for curved or hollow sections.
+function sectionPoint(pick,surfaces){
+ const tri=new T.Triangle(),point=new T.Vector3()
+ let largest=-1,surface
+ for(const id of surfaces){
+  const [geometry]=geometries.get(pick.shape+'/'+id)
+  const {index,attributes:{position}}=geometry
+  for(let i=0;i<index.count;i+=3){
+   tri.setFromAttributeAndIndices(position,index.getX(i),index.getX(i+1),index.getX(i+2))
+   const area=tri.getArea()
+   if(area>largest){largest=area;surface=id;tri.getMidpoint(point)}
+  }
+ }
+ const root=parts.get(pick.ref.split('/')[2])
+ return {surface,localMm:round(point),assemblyMm:round(point.applyMatrix4(root.userData.rest))}
+}
+function setScope(pick,target){
+ const original=origins.get(pick)
+ const surfaces=target.feature?features[pick.shape][target.feature].faces:target.surface?[target.surface]:null
+ Object.assign(pick,!surfaces||surfaces.includes(original.surface)?original:sectionPoint(pick,surfaces))
+ pick.ref=pick.ref.split('/').slice(0,3).join('/')+(target.scope==='face'?'/'+pick.surface:'')
+ pick.scope=target.scope
+ if(target.feature)pick.feature=target.feature
+ else delete pick.feature
+ // Keep native option navigation and type-ahead intact while changing scope.
+ $('#sectionName').textContent=target.label
+ update(null,true)
+}
+function updateScope(pick){
+ const select=$('#scopes')
+ select.replaceChildren()
+ if(!pick)return
+ $('#target').textContent=partName(pick)
+ if(!origins.has(pick))origins.set(pick,{surface:pick.surface,localMm:pick.localMm,assemblyMm:pick.assemblyMm})
+ const options=scopes(pick)
+ let group
+ for(const option of options){
+  const active=option.scope===pick.scope&&option.feature===pick.feature
+   &&(!option.surface||option.surface===pick.surface)
+  const label=option.label
+  if(option.group&&option.group!==group?.label){
+   group=document.createElement('optgroup')
+   group.label=option.group
+   select.append(group)
+  }
+  const value=option.feature?'feature:'+option.feature:option.group?'face:'+option.surface:option.scope
+  ;(group||select).append(new Option(label,value,false,active))
+  if(active)$('#sectionName').textContent=label
+ }
+ select.hidden=options.length<2
+ $('#picker').classList.toggle('single',select.hidden)
+ $('#count').hidden=selected.length<2
+ $('#count').textContent=selected.length+' points'
+ select.onchange=()=>{if(!saving&&select.selectedIndex>=0)setScope(pick,options[select.selectedIndex])}
+}
+function measurements(){
+ const panel=$('#dimensions')
+ if(!selected.length)panel.hidden=true
+ $('#measure').setAttribute('aria-expanded',String(!panel.hidden))
+ if(panel.hidden)return
+ const pick=selected.at(-1),part=pick.ref.split('/')[2]
+ const bounds=new T.Box3(),point=new T.Vector3()
+ const subset=pick.scope==='feature'?new Set(features[pick.shape][pick.feature].faces):null
+ for(const mesh of faces){
+  const {p,f}=mesh.userData
+  if(pick.scope!=='assembly'&&p!==part)continue
+  if(subset&&!subset.has(f)||pick.scope==='face'&&f!==pick.surface)continue
+  const {index,attributes:{position}}=mesh.geometry
+  for(let i=0;i<index.count;i++)bounds.expandByPoint(point.fromBufferAttribute(position,index.getX(i)).applyMatrix4(mesh.parent.userData.rest))
+ }
+ const size=bounds.getSize(point).toArray().map(n=>n.toFixed(2))
+ const lines=['Rest pose · approximate mm','X '+size[0]+'   Y '+size[1]+'   Z '+size[2]]
+ if(selected.length>=2){
+  const [a,b]=selected.slice(-2).map(p=>new T.Vector3().fromArray(p.assemblyMm))
+  lines.push('Last two points · '+a.distanceTo(b).toFixed(2)+' mm')
+ }else lines.push('Shift-click a second point for distance')
+ panel.textContent=lines.join('\n')
+}
+$('#measure').onclick=()=>{
+ $('#dimensions').hidden=!$('#dimensions').hidden
+ measurements();positionEditor()
+}
+function update(message,scopeChanged=false){
+ hover=null
+ markers.clear()
+ for(const pick of selected){
+  const marker=new T.Mesh(dot,ink)
+  marker.position.copy(anchor(pick))
+  markers.add(marker)
+ }
+ play.disabled=!!selected.length
+ editor.hidden=pin.hidden=!selected.length
+ $('#hint').hidden=!viewed||!!selected.length
+ if(!scopeChanged)updateScope(selected.at(-1))
+ measurements()
+ if(message)msg.textContent=message
+ if(!selected.length)note.value=''
+ buttonLabel()
+ render()
+ if(selected.length&&(!scopeChanged||document.activeElement!==$('#scopes')))note.focus({preventScroll:true})
+}
+function choose(pick,add,discard=false){
+ if(saving||pending||changing)return
+ if(review)dismiss()
+ if(!discard&&note.value.trim()&&(!add||!pick)){
+  update('Save or cancel this note first.');return
+ }
+ msg.textContent=''
+ if(!add)selected=[]
+ if(pick){
+  const i=selected.findIndex(x=>x.ref===pick.ref&&x.localMm.every((n,j)=>Math.abs(n-pick.localMm[j])<.01))
+  if(i>=0&&selected.length===1&&note.value.trim())return update('Save or cancel this note first.')
+  if(i>=0)selected.splice(i,1)
+  else if(selected.length<16)selected.push(pick)
+  else return update('Limit of 16 points per attachment')
+ }
+ update()
+}
+let dragging=false
+canvas.onpointerdown=e=>{
+ dragging=true
+ down=e.button===0&&e.isPrimary?[e.clientX,e.clientY,e.shiftKey||e.metaKey]:null
+ hover=null;canvas.style.cursor='grabbing';render()
+}
+canvas.onpointermove=e=>{
+ if(e.buttons){if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)down=null;return}
+ if(frame)return
+ hover=note.value.trim()&&!e.shiftKey&&!e.metaKey?null:hit(e)
+ if(standalone)$('#hint').textContent=hover?partName(hover):'Hover to identify · Drag to orbit · Shift-drag to pan'
+ canvas.style.cursor=hover&&!standalone?'pointer':'grab';render()
+}
+canvas.onpointerleave=()=>{hover=null;render()}
+function endGesture(){
+ down=null;dragging=false;canvas.style.cursor='grab'
+}
+canvas.onpointercancel=endGesture
+canvas.onpointerup=e=>{
+ if(!standalone&&viewed&&down&&e.button===0){
+  const pick=hit(e)
+  if(pick)pause()
+  choose(pick,down[2]||e.shiftKey||e.metaKey)
+ }
+ endGesture()
+}
+$('#center').onclick=()=>{
+ cam.position.add(center.clone().sub(orbit.target))
+ orbit.target.copy(center)
+ orbit.update();render()
+}
+$('#clear').onclick=()=>choose(null,false,true)
+const menu=$('section'),versions=$('#versions'),msg=$('#message')
+function closeMenu(){menu.hidden=true;versions.setAttribute('aria-expanded','false')}
+versions.onclick=()=>{
+ menu.hidden=!menu.hidden
+ versions.setAttribute('aria-expanded',String(!menu.hidden))
+}
+onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing){if(!menu.hidden)closeMenu();else choose(null,false,true)}}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('header'))closeMenu()})
+async function api(route,data={}){
+ const resp=await fetch('/'+route,{method:'POST',headers:{'X-Panel':panel,'Content-Type':'application/json'},body:JSON.stringify(data)})
+ const value=await resp.json()
+ if(!resp.ok)throw Error(value.error||'Request rejected')
+ return value
+}
+function report(err){msg.textContent=err.message||'Connection interrupted'}
+let state={published:[],edits:[]}
+function badge(v){
+ const release=state.published.find(r=>r.edit===v)
+ if(release)return 'v'+release.number
+ if(v!==head)return 'Earlier edit'
+ return state.baseVersion?'v'+state.baseVersion+' · Modified':'Draft'
+}
+function labels(){
+ const item=rows.find(x=>x.v===viewed)
+ $('main').hidden=!!item
+ $('nav').hidden=versions.hidden=!item
+ if(!item)return
+ $('b').textContent=item.title
+ $('header small').textContent=item.note
+ versions.dataset.edit=viewed
+ versions.textContent=badge(viewed)+' ▾'
+ $('#undo').disabled=viewed!==head||!state.canUndo
+ $('#redo').disabled=viewed!==head||!state.canRedo
+ $('#historyActions').hidden=viewed===head
+ $('#historyActions span').textContent='Viewing '+badge(viewed)
+ $('#latest').textContent='Back to current'
+ $('#restore').textContent='Restore'
+ menu.replaceChildren()
+ const ctx=document.createElement('button')
+ ctx.textContent='Add model context to draft'
+ ctx.onclick=()=>attach(ctx,[])
+ if(!standalone)menu.append(ctx)
+ for(const id of ['#undo','#redo','#restore'])$(id).hidden=standalone
+ function heading(text){
+  const h=document.createElement('h3');h.textContent=text;menu.append(h)
+ }
+ const base=head
+ if(!standalone&&viewed===head&&!state.published.some(r=>r.edit===head)){
+  const form=document.createElement('form'),input=document.createElement('input'),button=document.createElement('button')
+  input.placeholder='Name this version';input.maxLength=160;input.required=true
+  input.setAttribute('aria-label','Version name')
+  button.textContent='Publish v'+(state.published.length+1)
+  form.onsubmit=e=>{e.preventDefault();if(input.value.trim())change('publish',{label:input.value.trim(),base})}
+  form.append(input,button);menu.append(form)
+ }
+ function entry(v,label,detail){
+  const btn=document.createElement('button'),date=document.createElement('span')
+  date.textContent=detail+(v===head?' · Current':'')
+  btn.append(date,label)
+  btn.dataset.edit=v
+  btn.setAttribute('aria-current',String(viewed===v))
+  btn.onclick=()=>show(v).catch(report)
+  menu.append(btn)
+ }
+ if(state.published.length)heading('Published versions')
+ for(const r of state.published)entry(r.edit,r.label,'v'+r.number)
+ heading('Local edit history')
+ for(const r of rows)entry(r.v,r.note,new Date(r.created.replace(' ','T')+'Z').toLocaleString())
+}
+let pending=false
+function blocked(){
+ if(!saving&&!note.value.trim())return false
+ closeMenu();update('Save or cancel this note first.');return true
+}
+async function show(v,keepView=false){
+ if(blocked())return
+ closeMenu()
+ const seq=++sequence
+ pending=true
+ try{
+  const scene=await api('scene',{v})
+  if(seq!==sequence)return
+  display(scene,v,keepView);labels();msg.textContent=''
+ }finally{if(seq===sequence)pending=false}
+}
+let polling=false,changing=false
+async function poll(force=false){
+ if(polling||pending||changing)return
+ polling=true
+ const seq=sequence
+ try{
+  const next=await api('history')
+  if(seq!==sequence||changing)return
+  if(!next.edits)throw Error('Close and reopen Model View to update.')
+  standalone=!next.annotations;modelId=next.model
+  $('#start').hidden=standalone
+  if(standalone){
+   $('main h2').textContent='Waiting for geometry'
+   $('main p').textContent='Save an edit from your modeling tool to see it here.'
+   $('#hint').textContent='Hover to identify · Drag to orbit · Shift-drag to pan'
+  }
+  if(dragging)return
+  const follow=force||!viewed||(head===viewed&&!selected.length&&!review)
+  const changed=head!==next.head
+  if(viewed&&viewed===next.head&&!changed&&state.motionStamp!==next.motionStamp){
+   const scene=await api('scene',{v:viewed})
+   if(seq!==sequence||changing)return
+   pause();elapsed=0;drives=[]
+   for(const [id,root] of parts){
+    root.userData.rest.decompose(root.position,root.quaternion,root.scale)
+    root.updateMatrixWorld(true)
+    if(scene.motion?.[id])drives.push(rotor(root,scene.motion[id]))
+   }
+   play.hidden=!drives.length
+   markers.children.forEach((m,i)=>m.position.copy(anchor(selected[i])))
+   render()
+  }
+  const refresh=changed||force||state.published.length!==next.published.length||state.edits.length!==next.edits.length
+  state=next;rows=state.edits;head=state.head
+  if(head&&follow&&(changed||!viewed||force))await show(head)
+  else if(refresh||!head)labels()
+  if(changed&&viewed!==head)msg.textContent='The design changed. Your selection is still on the previous edit.'
+ }catch(e){report(e)}finally{polling=false}
+}
+async function change(route,extra={}){
+ if(changing||pending||blocked())return
+ changing=true
+ ++sequence
+ closeMenu()
+ try{
+  await api(route,{base:head,...extra})
+  const latest=await api('history')
+  state=latest;rows=state.edits;head=state.head
+  if(viewed!==head)await show(head)
+  else {labels();msg.textContent=''}
+ }catch(e){report(e)}finally{changing=false}
+}
+$('#latest').onclick=()=>show(head,true).catch(report)
+$('#restore').onclick=()=>change('restore',{v:viewed})
+for(const op of ['undo','redo'])$('#'+op).onclick=()=>change(op)
+async function attach(button,picks){
+ if(standalone)return
+ button.disabled=true
+ const v=viewed
+ try{
+  const comment=picks.length?note.value.trim():''
+  if(picks.length){saving=true;note.readOnly=true}
+  await api('draft',{v,picks,comment})
+  if(v===viewed&&picks.length){
+   selected=[];update()
+   msg.textContent=comment?'Note added to draft':'Selection added to draft'
+   const confirmation=msg.textContent
+   setTimeout(()=>{if(msg.textContent===confirmation)msg.textContent=''},1800)
+  }else if(v===viewed){
+   button.textContent='Check draft';if(menu.contains(button))closeMenu()
+  }
+ }catch(e){report(e)}finally{
+  if(picks.length){saving=false;note.readOnly=false}
+  button.disabled=false
+ }
+}
+$('#start').onclick=()=>attach($('#start'),[])
+action.onclick=()=>attach(action,selected)
+setInterval(readMarks,300)
+poll();setInterval(()=>poll(),1200)

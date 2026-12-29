@@ -1,0 +1,43 @@
+# Model View
+
+Model View is a local 3D workspace for coding agents. An agent generates a model, the viewer displays it, and a connected chat can send a precise reference back to the agent. The agent can edit the design without guessing which face “this one” means.
+
+The engine runs on Python and SQLite. The viewer uses Three.js. Any tool that can run local commands and read JSON can work with the same design. No account, hosted database or AI provider is required to run the example.
+
+## Try it
+
+Run these commands from the repository root in a POSIX shell. The example needs Python 3.12 or 3.13, Node.js 22 or newer, npm and a WebGL browser. It uses a plain Python box so you can try the whole data path without installing CAD libraries.
+
+```sh
+npm ci
+npm run build
+mkdir -p output
+python3 examples/box.py output/box.json
+MODEL=$(python3 backend/model.py --store output/demo init | python3 -c 'import json,sys; print(json.load(sys.stdin)["model"])')
+python3 backend/model.py --store output/demo --model "$MODEL" save \
+  --base 0 --source examples/box.py --scene output/box.json \
+  --title "First block" --note "40 × 24 × 10 mm"
+python3 backend/model.py --store output/demo --model "$MODEL" open
+```
+
+Drag to orbit, scroll to zoom, Shift-drag to pan and hover to identify a part. Stop the local server with Ctrl+C. Save the model ID to reopen it later. Running `init` without an ID starts another design.
+
+## Connect an agent
+
+The [integration guide](docs/integration.md) explains model IDs, edit history, geometry and annotation snapshots. The [agent guide](docs/agent.md) covers modeling, photo comparisons and optional engineering checks. The [Smaller Talk adapter](smaller-talk/README.md) is one example of connecting the viewer to a chat.
+
+| Directory | Responsibility |
+| --- | --- |
+| [backend](backend/) | Local CLI, loopback server, validation, SQLite history and optional analysis |
+| [viewer](viewer/) | Rendering, part identification and host-enabled annotation tools |
+| [smaller-talk](smaller-talk/) | Optional panel adapter, registration example and integration test |
+| [examples](examples/) | Minimal mesh producer and parametric build123d model |
+| [tests](tests/) | Engine, motion and independent viewer checks |
+
+## Scope and privacy
+
+This is an early developer preview. The standalone viewer supports inspection and history browsing. A connected host enables annotation tools. The viewer never executes a model script on open. Review unfamiliar source before running it. Treat generated scripts as executable code and design files as private data. A connected agent may send context to its provider.
+
+The optional analyses use approximations. Playback illustrates motion. A successful analysis does not certify a printable design or a safe load. Printer integration and manufacturing export remain future work.
+
+See [development and testing](docs/development.md) for setup, optional dependencies and verification.

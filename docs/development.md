@@ -1,0 +1,38 @@
+# Development and testing
+
+The default CLI uses the Python standard library. Build the web assets once with `npm ci && npm run build`. Rebuild after changes to the viewer. The generated bundle is ignored by Git.
+
+## CAD example
+
+Use a separate environment for the build123d producer. The following commands assume a POSIX shell at the repository root.
+
+```sh
+python3.12 -m venv .venv-cad
+.venv-cad/bin/python -m pip install build123d==0.13.0
+mkdir -p output
+PYTHONPATH=backend .venv-cad/bin/python examples/bearing_mount.py output/mount.json
+```
+
+Use the save command in the [quick start](../README.md) with the matching source and scene paths. Other producers can supply the same scene format.
+
+## Optional analysis
+
+```sh
+python3.12 -m venv .venv-analysis
+.venv-analysis/bin/python -m pip install -r backend/reference-requirements.txt
+export MODEL_VIEW_ANALYSIS_PYTHON="$PWD/.venv-analysis/bin/python"
+```
+
+The CLI uses this interpreter for `references` and `analyze`. It falls back to the CLI interpreter when the variable is unset. Native wheels depend on the platform. The [agent guide](agent.md) describes inputs, assumptions and limits.
+
+## Test commands
+
+```sh
+npm test
+npm run test:viewer
+PYTHONPATH=backend "$MODEL_VIEW_ANALYSIS_PYTHON" -m unittest discover -s tests
+PYTHONPATH=backend "$MODEL_VIEW_ANALYSIS_PYTHON" tests/check_installed.py backend/model.py
+CAD="$PWD/.venv-cad/bin/python" npm run test:panel
+```
+
+The first command runs the standard-library history and surface tests and the JavaScript motion check. Both browser tests use a locally installed Google Chrome through Playwright. The independent viewer test opens a disposable store and checks that annotation and mutation endpoints are blocked. The panel test uses a simulated host, disposable designs and the real CAD exporter. It needs the CAD environment and writes screenshots under `output/tests`. No live AI account or desktop host is required for the tests.
