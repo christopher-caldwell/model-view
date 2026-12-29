@@ -24,14 +24,18 @@ UNITS = dict(
 
 
 def key_for(label, existing):
-    stem = re.sub("[^a-zA-Z0-9]+", "-", label).strip("-")[:60] or "Part"
+    # Keep valid exported IDs intact, including dots and underscores.
+    stem = label if identifier(label) else (
+        re.sub("[^a-zA-Z0-9]+", "-", label).strip("-")[:60] or "Part"
+    )
     if not identifier(stem):
         stem = "Part-" + stem
     key = stem
     i = 1
     while key in existing:
         i += 1
-        key = f"{stem}-{i}"
+        suffix = f"-{i}"
+        key = stem[:72 - len(suffix)] + suffix
     return key
 
 

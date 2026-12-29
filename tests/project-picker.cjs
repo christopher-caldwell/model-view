@@ -54,6 +54,7 @@ async function main(){
   await page.click('form button')
  }
  try{
+  let exported
   const id=await open('A',async(page,draft)=>{
    await create(page,'Test <a>')
    await page.waitForSelector('#start')
@@ -84,17 +85,37 @@ async function main(){
    assert.equal(note.edit,1)
    assert.equal(note.comment,'Check this block')
    assert.equal(note.picks[0].ref.split('/')[2],'block')
+   const revised=path.join(dir,'revised.py')
+   const code=fs.readFileSync(source,'utf8').replace('length=40','length=52')
+   assert.match(code,/length=52/)
+   fs.writeFileSync(revised,code)
+   execFileSync(python,[revised,scene])
+   const cli=(...cmd)=>JSON.parse(execFileSync(python,[...args,...cmd]))
+   assert.equal(cli('save','--base',String(note.edit),'--source',revised,'--scene',scene,'--title','Block','--note','Length 52').edit,2)
+   await page.waitForSelector('#versions[data-edit="2"]')
+   exported=cli('export','2','--format','3mf','--output-dir',dir).path
+   assert.equal(cli('history').head,2)
   })
   await open('A',async(page)=>{
    await page.click('nav button')
-   await page.waitForSelector('#versions[data-edit="1"]')
+   await page.waitForSelector('#versions[data-edit="2"]')
   })
   await open('B',async(page,draft)=>{
    assert.equal(await page.locator('nav button').count(),0)
    await create(page,'Test <a>')
    assert.notEqual((await draft()).model,id)
+   await page.setInputFiles('#meshFile',exported)
+   await page.waitForSelector('#versions[data-edit="1"]')
+   await page.mouse.click(160,300)
+   const imported=await draft('#copy')
+   assert.notEqual(imported.model,id)
+   assert.equal(imported.picks[0].ref.split('/')[2],'block')
+   const store=path.join(dir,'projects',require('node:crypto').createHash('sha256').update(dir+'/B').digest('hex'))
+   const data=JSON.parse(execFileSync(python,[backend,'--store',store,'--model',imported.model,'scene','1']))
+   const xs=data.shapes.block['mesh-1'][1].filter((_,i)=>i%3===0)
+   assert.equal(Math.max(...xs)-Math.min(...xs),52)
   })
-  console.log('Project picker: create, reload, reopen, duplicate handling, escaping, isolation, live edit, bundle and annotation references passed')
+  console.log('Project picker: create, reload, reopen, duplicate handling, escaping, isolation, live edit, bundle, annotation, revision, export and reimport passed')
  }finally{await browser.close();fs.rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(err=>{console.error(err);process.exitCode=1})

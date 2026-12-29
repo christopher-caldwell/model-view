@@ -137,3 +137,48 @@ class TestImport(TestCase):
         self.assertEqual(
             self.store.db.execute("SELECT count(*) FROM versions").fetchone()[0], 0
         )
+
+    def test_repeated_instances_after_placement_restore_and_reimport(self):
+        from assembly import compose
+
+        buf = io.BytesIO()
+        write_3mf(buf, [("pivot_pin.1", self.block)])
+        archive = io.BytesIO()
+        with ZipFile(buf) as source, ZipFile(archive, "w") as out:
+            for entry in source.namelist():
+                data = source.read(entry)
+                if entry == "3D/3dmodel.model":
+                    data = data.replace(
+                        b"</build>",
+                        b'<item objectid="1" transform="-1 0 0 0 1 0 0 0 1 100 0 0"/>'
+                        b'<item objectid="1" printable="0" transform="1 0 0 0 1 0 0 0 1 150 0 0"/></build>',
+                    )
+                out.writestr(entry, data)
+            out.writestr("Metadata/model_settings.config", "<config>" + "".join(
+                f'<plate><model_instance><metadata key="object_id" value="1"/>'
+                f'<metadata key="instance_id" value="{i}"/></model_instance></plate>'
+                for i in range(3)
+            ) + "</config>")
+        raw = archive.getvalue()
+        s = self.store
+        m = ingest(s, None, "pins.3mf", raw)["model"]
+        first = s.scene(m, 1)
+        ids = ["pivot_pin.1", "pivot_pin.1-2", "pivot_pin.1-3"]
+        self.assertEqual(list(first["instances"]), ids)
+        self.assertEqual([first["instances"][key]["plate"] for key in ids], [1, 2, 3])
+        self.assertFalse(first["instances"][ids[2]]["printable"])
+        compose(s, m, 1, {ids[1]: dict(originMm=[0, 20, 30], rotationDeg=[90, 0, 0])})
+        s.restore(m, 2, 1)
+        for edit in [2, 3]:
+            current = s.scene(m, edit)
+            for key in ("instances", "shapes"):
+                self.assertEqual(current[key], first[key])
+            self.assertEqual(s.original(m, edit), raw)
+            result = export(s, m, edit, "3mf", None, self.dest)
+            self.assertEqual(result["parts"], ids[:2])
+            copied = ingest(s, None, "copy.3mf", Path(result["path"]).read_bytes())
+            copy = s.scene(copied["model"], 1)
+            self.assertEqual(list(copy["instances"]), ids[:2])
+            for key in ids[:2]:
+                self.assertEqual(mesh(key, copy["shapes"][key], 0), mesh(key, first["shapes"][key], 0))
+        self.assertEqual(s.status(m)["head"], 3)

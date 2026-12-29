@@ -8,7 +8,8 @@
     "test:buttons": "node tests/blank-panel-buttons.cjs",
     "test:assembly": "node tests/assembly.cjs",
     "test:viewer": "node tests/inspection.cjs",
-    "test:release": "node tests/project-picker.cjs"
+    "test:release": "node tests/project-picker.cjs",
+    "test:prerelease": "python3 tests/prerelease.py"
   },
   "dependencies": {
     "three": "0.188.0"
