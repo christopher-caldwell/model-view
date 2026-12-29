@@ -154,6 +154,8 @@ header:has(section:not([hidden]))+#layouts{visibility:hidden}
 #editActions button{margin:0;text-align:center}
 #readout .gradient{display:flex;justify-content:space-between}
 #controls .segments+input[type=range]{min-width:94px}
+#controls [aria-label="Motion position"][type=range]{flex-basis:100%}
+#controls:has([aria-label="Motion position"]) button{flex:1}
 #controls:has([aria-label="Cut position"]) input,#controls:has([aria-label="Spacing"]) input{flex-basis:100%;order:3}
 #controls:has([aria-label="Cut position"]) button:last-child{margin-left:auto}
 #controls:has([aria-label="Spacing"]) .segments{width:100%}

@@ -224,6 +224,13 @@ def serve(store, model, adapter=None, *, browser=True):
     if not (VIEWER / "app.js").is_file():
         raise ValueError("Run npm run build first")
     exports = {}
+    checked = {}
+
+    def retain(project, saved):
+        key = secrets.token_hex(16)
+        checked.clear()
+        checked[key] = (project, saved)
+        return key
     delivered = 0
     token = secrets.token_hex(24)
 
@@ -382,7 +389,7 @@ def serve(store, model, adapter=None, *, browser=True):
                 data = json.loads(self.rfile.read(length))
                 v = data.get("v")
                 if adapter is None and self.path not in (
-                    "/pose-check",
+                    "/pose-check", "/travel-check",
                     "/reviews",
                     "/compare",
                     "/scene",
@@ -394,15 +401,25 @@ def serve(store, model, adapter=None, *, browser=True):
                     "/reveal",
                 ):
                     return self.reply({}, 403)
-                if self.path == "/pose-check":
-                    at = data.get("at")
+                if self.path in ("/pose-check", "/travel-check"):
+                    at = data.get("at", 0)
                     require(type(v) is int and 0 < v < 2**31 and type(at) in (int, float)
                             and 0 <= at <= 1e7, "Invalid edit or time")
                     saved = store.scene(model, v)
-                    require(len(saved["instances"]) == 2 and saved.get("motion") == data.get("motion")
+                    pair = data.get("parts", list(saved["instances"]))
+                    require(isinstance(pair, list) and len(pair) == 2 and pair[0] != pair[1]
+                            and all(isinstance(p, str) and p in saved["instances"] for p in pair),
+                            "Select two different parts.")
+                    require(saved.get("motion") == data.get("motion")
                             and saved.get("motion"), "Motion has changed. Reopen the check.")
+                    if self.path == "/travel-check":
+                        drive = saved["motion"].get(pair[0])
+                        require(drive, "Choose a moving part first.")
+                        duration = drive["seconds"] if "seconds" in drive else 60 / abs(drive["rpm"])
+                        return self.reply(run_check(store, model, "clearance", "--seconds", str(duration),
+                                                    "--samples", "41", "--", str(v), *pair))
                     return self.reply(run_check(store, model, "clearance", "--visual", "--at",
-                                                str(at), "--", str(v), *saved["instances"]))
+                                                str(at), "--", str(v), *pair))
                 if self.path == "/reviews":
                     from reviews import location
                     kind = data.get("kind")
@@ -421,7 +438,7 @@ def serve(store, model, adapter=None, *, browser=True):
                 if self.path == "/check-pair":
                     return self.reply(check_pair(store, model, v, data.get("parts")))
                 if self.path == "/slice-check":
-                    return self.reply(bambu.slice_check(store, model, v, data.get("parts"), data.get("profile")))
+                    return self.reply(bambu.slice_check(store, model, v, data.get("parts"), data.get("profile"), retain=retain))
                 if self.path == "/preflight":
                     return self.reply(preflight(store, model, v, data.get("parts")))
                 if self.path == "/choose-mesh" and callable(chooser):
@@ -438,6 +455,10 @@ def serve(store, model, adapter=None, *, browser=True):
                 if self.path == "/printer":
                     return self.reply(bambu.settings())
                 if self.path == "/export":
+                    key = data.get("checked")
+                    layout = checked.get(key) if isinstance(key, str) else None
+                    require(key is None or (layout and data["format"] == "bambu"),
+                            "This layout expired. Test the slice again.")
                     try:
                         result = export(
                             store,
@@ -446,7 +467,7 @@ def serve(store, model, adapter=None, *, browser=True):
                             data["format"],
                             data["parts"],
                             EXPORTS,
-                            data.get("profile"),
+                            data.get("profile"), checked=layout,
                         )
                     except OSError:
                         return self.reply(

@@ -630,7 +630,7 @@ for(const [id,text] of [['undo','Undo'],['redo','Redo']]){
 }
 $('section').append(edits)
 const inspector=inspection({scene,cam,orbit,renderer,render,api,
- state:()=>({assembly,markers,evidence,parts,rows,v:viewed,source:layout==='source'&&!!placements,motion:drives.length?motion:null}),
+ state:()=>({assembly,markers,evidence,parts,features,rows,v:viewed,source:layout==='source'&&!!placements,motion:drives.length?motion:null}),
  prepare:()=>{
   if(pending||changing||saving)return false
   closeMenu();pause();hover=null;markers.visible=evidence.visible=false

@@ -117,7 +117,7 @@ def write_3mf(out, parts):
             emit("</resources><build>" + "".join(build) + "</build></model>")
 
 
-def export(store, model, edit, fmt, requested, folder, profile=None):
+def export(store, model, edit, fmt, requested, folder, profile=None, *, checked=None):
     require(type(edit) is int and edit > 0, "Choose a saved edit.")
     require(
         fmt in ("original", "3mf", "stl", "bambu"), "Choose a supported export format."
@@ -162,6 +162,11 @@ def export(store, model, edit, fmt, requested, folder, profile=None):
     with tempfile.NamedTemporaryFile(dir=folder) as out:
         if original:
             out.write(original)
+        elif fmt == "bambu" and checked is not None:
+            project, saved = checked
+            require((edit, names, profile) == (saved["edit"], saved["parts"], saved["profile"]),
+                    "Parts or settings changed. Test the layout again.")
+            out.write(project)
         elif fmt == "bambu":
             from bambu import convert
 

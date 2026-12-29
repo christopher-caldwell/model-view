@@ -34,9 +34,12 @@ def validate_motion(motion, instances):
     )
     for name, spec in motion.items():
         if isinstance(spec, dict) and "angleDeg" in spec:
-            require(name in instances and set(spec) == {"axis", "pivot", "angleDeg", "seconds"}
+            pitch = spec.get("pitchMm", 0)
+            require("pitchMm" not in spec or finite(pitch) and 0 < abs(pitch) <= 100,
+                    "Use a signed screw advance in mm per turn")
+            require(name in instances and set(spec) - {"pitchMm"} == {"axis", "pivot", "angleDeg", "seconds"}
                     and vector(spec["axis"]) and math.hypot(*spec["axis"]) > 1e-9 and vector(spec["pivot"])
-                    and finite(spec["angleDeg"]) and 0 < abs(spec["angleDeg"]) <= 360
+                    and finite(spec["angleDeg"]) and 0 < abs(spec["angleDeg"]) <= (36000 if pitch else 360)
                     and finite(spec["seconds"]) and .1 <= spec["seconds"] <= 600,
                     "Invalid hinge axis, pivot, angle or duration")
             continue

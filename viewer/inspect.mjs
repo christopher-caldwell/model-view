@@ -27,6 +27,7 @@ export function inspection({scene,cam,orbit,renderer,api,render,state,prepare}){
  function close(){
   hide()
   if(!current)return
+  current.listeners?.abort()
   gen++
   $('#overlayPhoto')?.remove()
   renderer.localClippingEnabled=false
@@ -85,6 +86,7 @@ export function inspection({scene,cam,orbit,renderer,api,render,state,prepare}){
     const material=m.material.clone()
     material.color.set(m.userData.color)
     const clone=draw(part,m.geometry,material,false)
+    clone.userData.face=m.userData.f
     const edge=m.children[0]
     clone.add(new T.LineSegments(edge.geometry,edge.material.clone()))
    }
@@ -179,26 +181,51 @@ export function inspection({scene,cam,orbit,renderer,api,render,state,prepare}){
   const list=el('div','');list.className='partList'
   controls.append(search,list)
   let picked=null,context=false
+  const subset=el('select','')
+  subset.setAttribute('aria-label','Part section')
+  controls.append(subset)
+  const sections=id=>current.features[current.parts.get(id).children[0].userData.shape]||{}
+  subset.onchange=update
+  function choose(id){
+   picked=picked===id?null:id
+   subset.replaceChildren(new Option('Entire part',''))
+   if(picked){
+    const nodes=sections(id)
+    for(const [key,node] of Object.entries(nodes)){
+     if(node.faces.length===clones.get(id).children.length)continue
+     let text=node.label
+     for(let parent=node.parent;parent;parent=nodes[parent].parent)text=nodes[parent].label+' › '+text
+     subset.add(new Option(text,key))
+    }
+   }
+   update()
+  }
   const surrounding=button('Show context',()=>{context=!context;update()})
   function update(){
+   subset.hidden=subset.length<2
+   const faces=subset.value?new Set(sections(picked)[subset.value].faces):null
    surrounding.hidden=!picked
    surrounding.setAttribute('aria-pressed',String(context))
    for(const [id,root] of clones){
     root.visible=!picked||context||picked===id
-    const faded=context&&picked&&picked!==id
-    root.traverse(m=>{
+    for(const child of root.children){
+     const outside=picked===id&&faces&&!faces.has(child.userData.face)
+     child.visible=!outside||context
+     const faded=context&&picked&&(picked!==id||outside)
+     child.traverse(m=>{
      if(!m.material)return
      m.material.transparent=!!faded||!!m.isLine
      m.material.opacity=faded?.12:m.isLine?.29:1
      m.material.depthWrite=!faded
-    })
+     })
+    }
    }
    for(const b of list.children)b.setAttribute('aria-pressed',String(picked===b.dataset.id))
-   info.textContent=picked?(context?'Highlighted · ':'Isolated · ')+label(picked):clones.size+' parts · choose one to isolate'
+   info.textContent=picked?(context?'Highlighted · ':'Isolated · ')+label(picked)+(subset.value?' › '+subset.selectedOptions[0].text:''):clones.size+' parts · choose one to isolate'
    render()
   }
   for(const id of clones.keys()){
-   const b=button(label(id),()=>{picked=picked===id?null:id;update()},list)
+   const b=button(label(id),()=>choose(id),list)
    b.dataset.id=id
    b.textContent=b.textContent[0].toUpperCase()+b.textContent.slice(1)
   }
@@ -277,27 +304,76 @@ export function inspection({scene,cam,orbit,renderer,api,render,state,prepare}){
    const root=clones.get(id);root.updateMatrix()
    return rotor(root,spec)
   })
-  const spec=Object.values(current.motion)[0]
-  const seconds=spec.seconds||60/Math.abs(spec.rpm)
-  let time=0,highlight=null,check
+  let first=Object.keys(current.motion)[0],second
+  const ids=[...clones.keys()]
+  let spec,seconds,time=0,highlight=null,check,sweep,limit=1
   const reset=()=>{
    gen++
    if(highlight){group.remove(highlight);highlight.geometry.dispose();highlight.material.dispose();highlight=null}
-   if(check)check.disabled=false
+   if(check)check.disabled=sweep.disabled=false
   }
   const move=t=>{
-   reset();time=t*seconds;drives.forEach(d=>d(time))
-   info.textContent=(t*seconds).toFixed(2)+' s · '+(spec.travelMm?(t*spec.travelMm).toFixed(1)+' mm':Math.round(t*(spec.angleDeg||360*Math.sign(spec.rpm)))+'°')+' · preview only'
+   reset()
+   t=Math.min(limit,Math.max(0,t))
+   range.value=t*100
+   range.setAttribute('aria-valuetext',(t*seconds).toFixed(2)+' seconds')
+   time=t*seconds;drives.forEach(d=>d(time))
+   const angle=t*(spec.angleDeg||360*Math.sign(spec.rpm))
+   const travel=spec.pitchMm?angle/360*spec.pitchMm:t*spec.travelMm
+   const position=spec.travelMm?travel.toFixed(1)+' mm':Math.round(angle)+'°'+(spec.pitchMm?' · '+travel.toFixed(2)+' mm':'')
+   info.textContent=time.toFixed(2)+' s · '+position+(limit<1?' · limited by sampled overlap':' · drag moving part horizontally')
    render()
   }
-  slider('Motion position',0,move)
-  if(clones.size===2)check=button('Check pose',async()=>{
+  const configure=()=>{
+   spec=current.motion[first]
+   seconds=spec.seconds||60/Math.abs(spec.rpm)
+   limit=1
+   if(sweep)sweep.textContent='Check travel'
+   move(0)
+  }
+  if(ids.length>2||Object.keys(current.motion).length>1){
+   const pick=el('select','')
+   pick.setAttribute('aria-label','Moving part')
+   for(const id of Object.keys(current.motion))pick.add(new Option(label(id),id))
+   const other=el('select','')
+   other.setAttribute('aria-label','Check against')
+   other.onchange=()=>{second=other.value;configure()}
+   pick.onchange=()=>{
+    first=pick.value;other.replaceChildren()
+    for(const id of ids)if(id!==first)other.add(new Option((pick.length>1?'Against ':label(first)+' against ')+label(id),id))
+    other.onchange()
+   }
+   if(pick.length>1)controls.append(pick)
+   else other.setAttribute('aria-label','Check '+label(first)+' against')
+   controls.append(other)
+   queueMicrotask(()=>{if(other.isConnected)pick.onchange()})
+  }
+  second=ids.find(id=>id!==first)
+  const range=slider('Motion position',0,move)
+  const canvas=renderer.domElement,ray=new T.Raycaster()
+  const signal=current.listeners.signal
+  let drag
+  canvas.addEventListener('pointerdown',e=>{
+   if(!e.isPrimary||e.button!==0||e.shiftKey)return
+   const r=canvas.getBoundingClientRect()
+   ray.setFromCamera(new T.Vector2((e.clientX-r.left)*2/r.width-1,1-(e.clientY-r.top)*2/r.height),cam)
+   const hit=ray.intersectObjects([...clones.values()].flatMap(p=>p.children),false)[0]
+   if(hit?.object.parent!==clones.get(first))return
+   e.stopImmediatePropagation()
+   drag={id:e.pointerId,x:e.clientX,t:time/seconds,width:Math.min(320,r.width*.55)}
+   canvas.setPointerCapture(e.pointerId)
+  },{capture:true,signal})
+  canvas.addEventListener('pointermove',e=>{
+   if(drag?.id===e.pointerId)move(drag.t+(e.clientX-drag.x)/drag.width)
+  },{signal})
+  canvas.addEventListener('lostpointercapture',()=>{drag=null},{signal})
+  if(second)check=button('Check pose',async()=>{
    reset()
    const request=gen
    check.disabled=true
    info.textContent='Checking this position…'
    try{
-    const {closestSample:row}=await api('pose-check',{v:current.v,at:time,motion:current.motion})
+    const {closestSample:row}=await api('pose-check',{v:current.v,at:time,parts:[first,second],motion:current.motion})
     if(request!==gen)return
     info.textContent=time.toFixed(2)+' s · '+(row.overlapMm3>1e-8?'Overlap ≈ '+Number(row.overlapMm3.toPrecision(4))+' mm³':
        'Surface gap ≈ '+Number(row.surfaceGapMm.toPrecision(4))+' mm'+(row.overlapMm3===undefined?' · solid overlap unknown':''))
@@ -312,7 +388,28 @@ export function inspection({scene,cam,orbit,renderer,api,render,state,prepare}){
    }catch(err){if(gen===request)info.textContent=err.message}
    finally{if(gen===request)check.disabled=false}
   })
-  move(0)
+  if(second)sweep=button('Check travel',async()=>{
+   if(limit<1){limit=1;sweep.textContent='Check travel';move(time/seconds);return}
+   reset()
+   const request=gen
+   sweep.disabled=true
+   info.textContent='Checking 41 positions…'
+   try{
+    const result=await api('travel-check',{v:current.v,parts:[first,second],motion:current.motion})
+    if(request!==gen)return
+    if(result.firstOverlapSec!=null){
+     limit=(result.previousSampleSec??0)/seconds
+     sweep.textContent='Unlock travel'
+     move(limit)
+     info.textContent=(result.previousSampleSec==null?'Overlap at start':'Stopped at '+time.toFixed(2)+' s · overlap at '+result.firstOverlapSec.toFixed(2)+' s')+' · 41 samples'
+    }else{
+     move(result.closestSample.timeSec/seconds)
+     info.textContent='41 samples · min gap ≈ '+Number(result.closestSample.surfaceGapMm.toPrecision(4))+' mm · '+result.interference
+    }
+   }catch(err){if(request===gen)info.textContent=err.message}
+   finally{if(request===gen)sweep.disabled=false}
+  })
+  configure()
  }
  async function study(kind){
   const key=gen
@@ -347,6 +444,19 @@ export function inspection({scene,cam,orbit,renderer,api,render,state,prepare}){
   const colors=stress.map(v=>new T.Color().setHSL(.62*(1-Math.min(1,v/(peak||1))),.78,.49))
   const spec=data.inputs
   const load=spec.forceN?spec.forceN.join(', ')+' N':spec.pressureMPa+' MPa inward'
+  // Show a resultant only for a specified force. Pressure can act in many directions.
+  let arrow
+  if(spec.forceN){
+   const patch=new T.Box3()
+   indices.forEach((face,i)=>{if(labels[i]===3)for(const j of face)patch.expandByPoint(vector().fromArray(points[j]))})
+   const direction=vector().fromArray(spec.forceN).normalize()
+   if(!patch.isEmpty()&&direction.lengthSq()){
+    g.computeBoundingSphere()
+    const length=g.boundingSphere.radius*.6
+    arrow=new T.ArrowHelper(direction,patch.getCenter(vector()).addScaledVector(direction,-length),length,0xea580c)
+    target.add(arrow)
+   }
+  }
   function move(t){
    const factor=t
    indices.forEach((f,i)=>f.forEach((k,j)=>{
@@ -362,6 +472,7 @@ export function inspection({scene,cam,orbit,renderer,api,render,state,prepare}){
   const select=options(['Stress','Loads'],i=>{
    const palette=i?labels.map(l=>new T.Color(l===2?0x0d9488:l===3?0xea580c:0xcbd5e1)):colors
    g.setAttribute('color',new T.Float32BufferAttribute(palette.flatMap(c=>Array(3).fill(c.toArray()).flat()),3))
+   if(arrow)arrow.visible=!!i
    range.hidden=!!i
    move(i?0:+range.value)
    if(i)info.textContent='Teal · fixed     Orange · load ('+load+') · local axes'
@@ -391,6 +502,8 @@ export function inspection({scene,cam,orbit,renderer,api,render,state,prepare}){
  new ResizeObserver(frameView).observe(dock)
  window.addEventListener('resize',frameView)
  function switchMode(name){
+  current.listeners?.abort()
+  current.listeners=new AbortController()
   const key=++gen
   clear()
   renderer.localClippingEnabled=false

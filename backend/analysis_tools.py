@@ -50,6 +50,8 @@ def pose(scene, part, t=0):
             angle = 2 * np.pi * t * drive["rpm"] / 60
         spin = Rotation.from_rotvec(axis / np.linalg.norm(axis) * angle).as_matrix()
         origin = origin + rotation @ (np.eye(3) - spin) @ drive["pivot"]
+        if "pitchMm" in drive:
+            origin += rotation @ (axis / np.linalg.norm(axis)) * drive["pitchMm"] * angle / math.tau
         rotation = rotation @ spin
     return np.column_stack((rotation, origin))
 
@@ -190,7 +192,7 @@ def geometry(scene, part):
             return model, solid, drive["travelMm"] / drive["seconds"]
         radial = np.cross(vertices - drive["pivot"], axis / np.linalg.norm(axis))
         speed = (
-            float(np.max(np.linalg.norm(radial, axis=1)))
+            math.hypot(float(np.max(np.linalg.norm(radial, axis=1))), drive.get("pitchMm", 0) / math.tau)
             * (abs(math.radians(drive["angleDeg"])) / drive["seconds"]
                if "angleDeg" in drive else abs(drive["rpm"]) * math.pi / 30)
         )
@@ -269,6 +271,11 @@ def clearance(scene, a, b, seconds=0, samples=1, *, visual=False, at=0):
     if solids:
         worst = max(rows, key=lambda r: r["overlapMm3"])
         result["largestSampledOverlap"] = worst
+        for i, row in enumerate(rows):
+            if row["overlapMm3"] > 1e-8:
+                result["firstOverlapSec"] = row["timeSec"]
+                result["previousSampleSec"] = rows[i-1]["timeSec"] if i else None
+                break
         result["interference"] = (
             "overlap" if worst["overlapMm3"] > 1e-8 else "no sampled volume overlap"
         )

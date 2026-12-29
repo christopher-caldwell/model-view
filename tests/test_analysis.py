@@ -122,3 +122,19 @@ class Checks(unittest.TestCase):
         self.assertEqual(len(g), 3)
         self.assertEqual(len(g["inferred-1"]["faces"]), 6)
         self.assertEqual(enrich(s)["features"]["box"], g)
+
+class ScrewTest(unittest.TestCase):
+    def test_thread_and_first_contact(self):
+        from history import validate_motion
+        from analysis_tools import pose
+        s = block()
+        drive = dict(axis=[2,0,0], pivot=[0,2,2.5], angleDeg=-720, seconds=2, pitchMm=2)
+        s["motion"] = {"b": drive}
+        validate_motion(s["motion"], s["instances"])
+        np.testing.assert_allclose(pose(s, "b", 2)[:,3], [18,0,0], atol=1e-8)
+        sweep = clearance(s,"a","b",2,41)
+        self.assertAlmostEqual(sweep["firstOverlapSec"],1.05)
+        self.assertAlmostEqual(sweep["previousSampleSec"],1)
+        drive["pitchMm"] = 0
+        with self.assertRaises(ValueError):
+            validate_motion(s["motion"], s["instances"])

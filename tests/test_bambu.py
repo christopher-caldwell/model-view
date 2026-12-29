@@ -165,7 +165,17 @@ class TestStudioRoundTrip(TestCase):
                 pair["instances"]["second"] = dict(shape="box", origin=[50,0,0], yaw=90)
                 store.save(model, 0, "Fixture", "Pair", b"fixture", json.dumps(pair).encode())
                 before = store.status(model)
-                result = bambu.slice_check(store, model, 1)
+                from printing import export
+                retained = []
+                result = bambu.slice_check(store, model, 1, retain=lambda *pair: retained.append(pair))
+                self.assertCountEqual([n for p in result["plates"] for n in p["parts"]], result["parts"])
+                self.assertEqual(len(result["geometry"]["parts"]), 2)
+                saved = export(store, model, 1, "bambu", None, tmp, result["profile"], checked=retained[0])
+                self.assertEqual(Path(saved["path"]).read_bytes(), retained[0][0])
+                with ZipFile(saved["path"]) as z:
+                    self.assertFalse(any(name.endswith(".gcode") for name in z.namelist()))
+                with self.assertRaises(ValueError):
+                    export(store, model, 1, "bambu", ["block"], tmp, result["profile"], checked=retained[0])
                 self.assertCountEqual(result["parts"], ["block", "second"])
                 self.assertTrue(all(p["grams"] > 0 and p["seconds"] > 0 for p in result["plates"]))
                 self.assertEqual(store.status(model), before)

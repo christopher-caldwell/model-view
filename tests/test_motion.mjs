@@ -37,3 +37,13 @@ console.log('Off-center pivots, nonvertical axes, inverse picks and 1000 turns p
  hinge(4)
  assert(group.localToWorld(new Vector3(2,0,0)).distanceTo(new Vector3(2,0,0))<1e-7)
 }
+{
+ const screw=new Group()
+ screw.rotation.y=Math.PI/2
+ screw.updateMatrix()
+ const drive=rotor(screw,{axis:[0,0,2],pivot:[0,0,0],angleDeg:-900,pitchMm:2,seconds:5})
+ drive(5)
+ assert(screw.position.distanceTo(new Vector3(-5,0,0))<1e-7)
+ drive(10)
+ assert(screw.position.length()<1e-7)
+}

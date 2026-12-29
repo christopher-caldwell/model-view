@@ -256,12 +256,13 @@ def convert(out, parts, names, profile, writer):
     return profile
 
 
-def slice_check(store, model, edit, requested=None, profile=None):
+def slice_check(store, model, edit, requested=None, profile=None, *, retain=None):
     """Slice only a fresh native export. Never open supplied projects or transmit G-code."""
-    from printing import export
+    from printing import export, preflight
 
     with tempfile.TemporaryDirectory(prefix="mv-slice-") as tmp:
         saved = export(store, model, edit, "bambu", requested, tmp, profile)
+        project = Path(saved["path"]).read_bytes() if retain else None
         out = Path(tmp) / "sliced.3mf"
         try:
             subprocess.run([str(STUDIO), "--slice", "0", "--outputdir", tmp,
@@ -277,13 +278,20 @@ def slice_check(store, model, edit, requested=None, profile=None):
                     require(values["outside"] == "false" and
                             z.getinfo(f"Metadata/plate_{index}.gcode").file_size > 0,
                             "Missing toolpath or part outside build area.")
+                    members = []
                     for item in plate.findall("object"):
                         require(item.get("skipped") == "false", "Slicer skipped a part.")
-                        names.append(item.attrib["name"])
-                    plates.append(dict(plate=index, seconds=int(values["prediction"]),
+                        members.append(item.attrib["name"])
+                    names.extend(members)
+                    plates.append(dict(plate=index, parts=members, seconds=int(values["prediction"]),
                                        grams=float(values["weight"]), supports=values["support_used"] == "true"))
                 require(plates and Counter(names) == Counter(saved["parts"]), "Sliced part list changed.")
-                return dict(plates=plates, edit=edit, parts=names,
-                            limits="Temporary slice estimates. Supports reflect the chosen preset.")
+                report = preflight(store, model, edit, requested)
+                result = dict(plates=plates, edit=edit, parts=names, geometry=report,
+                              profile=saved["profile"],
+                              limits="Slice estimates. Support use is plate-wide. Geometry hints use the original orientation.")
+                if retain:
+                    result["checked"] = retain(project, saved)
+                return result
         except (OSError, KeyError, BadZipFile, ElementTree.ParseError, subprocess.SubprocessError) as err:
             raise ValueError("Studio could not verify this slice. Check the project in Studio.") from err

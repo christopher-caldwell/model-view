@@ -49,15 +49,29 @@ export function setupExport(api, current) {
  const chosen=()=>inputs.filter(i=>i.checked).map(i=>i.value)
  const check=find('#checkParts'),results=find('#checkResults')
  const slice=find('#sliceCheck')
- let scan=0
+ let scan=0,checked
+ function advice(p){
+  if(p.issue)return p.part+' · '+p.issue
+  const warnings=[]
+  if(!p.bedContactMm2)warnings.push('No flat bed contact')
+  if(p.steepAreaMm2)warnings.push('Review supports for '+Number(p.steepAreaMm2.toPrecision(3))+' mm² of overhang')
+  if(p.alternative)warnings.push('Try '+p.alternative+' down to reduce overhangs')
+  return warnings.length?p.part+' · '+warnings.join('. '):''
+ }
  slice.onclick=async()=>{
   const id=++scan
   busy=save.disabled=cancel.disabled=find('fieldset').disabled=true
+  checked=undefined
+  save.textContent='Save project'
+  hint.hidden=true
   results.textContent='Slicing locally in Studio…'
   try{
    const result=await api('slice-check',{v:edit,parts:chosen(),profile:profile()})
    if(id!==scan)return
-   results.textContent=result.plates.map(p=>'Plate '+p.plate+' · '+Math.ceil(p.seconds/60)+' min · '+p.grams+' g · '+(p.supports?'supports used':'no supports used')).join('\n')+'\n'+result.limits
+   checked=result.checked
+   if(checked)save.textContent='Save tested layout'
+   const notes=result.geometry.parts.map(advice).filter(Boolean)
+   results.textContent=result.plates.map(p=>'Plate '+p.plate+' · '+Math.ceil(p.seconds/60)+' min · '+p.grams+' g · '+(p.supports?'supports used':'no supports used')+'\n'+p.parts.join(', ')).concat(notes,result.limits).join('\n')
   }catch(err){results.textContent=err.message}
   finally{busy=save.disabled=cancel.disabled=find('fieldset').disabled=false;check.disabled=false}
  }
@@ -68,19 +82,14 @@ export function setupExport(api, current) {
   try{
    const report=await api('preflight',{v:edit,parts:chosen()})
    if(id!==scan)return
-   results.textContent=report.parts.map(p=>{
-    if(p.issue)return p.issue
-    const warnings=[]
-    if(!p.bedContactMm2)warnings.push('No flat bed contact')
-    if(p.steepAreaMm2)warnings.push('Review supports for '+p.steepAreaMm2.toPrecision(3)+' mm² of overhang')
-    if(p.alternative)warnings.push('Try '+p.alternative+' down to reduce overhangs')
-    return p.part+' · '+(warnings.join('. ')||'No steep overhangs detected')
-   }).join('\n')+'\n'+report.limits
+   results.textContent=report.parts.map(p=>advice(p)||p.part+' · No steep overhangs detected').join('\n')+'\n'+report.limits
   }catch(err){if(id===scan)results.textContent=err.message}
   finally{if(id===scan)check.disabled=false}
  }
  function refresh(message){
   ++scan
+  checked=undefined
+  hint.hidden=false
   results.textContent=''
   check.hidden=format.value==='original'
   check.disabled=!chosen().length||busy||loading
@@ -176,10 +185,11 @@ export function setupExport(api, current) {
  cancel.onclick=()=>dialog.close()
  save.onclick=async()=>{
   if(busy||save.disabled)return
+  const tested=checked
   busy=cancel.disabled=find('fieldset').disabled=true
   refresh()
   try{
-   const {file,reveal:handle,preferenceError}=await api('export',{v:edit,format:format.value,parts:chosen(),profile:format.value==='bambu'?profile():undefined})
+   const {file,reveal:handle,preferenceError}=await api('export',{checked:tested,v:edit,format:format.value,parts:chosen(),profile:format.value==='bambu'?profile():undefined})
    save.hidden=find('fieldset').hidden=true
    cancel.textContent='Done'
    key=handle

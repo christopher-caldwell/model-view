@@ -16,13 +16,14 @@ export function rotor(root, spec) {
  const center = pivot.clone().applyMatrix4(base)
  const axis = new T.Vector3().fromArray(spec.axis).normalize()
  const q0 = root.quaternion.clone()
+ const forward = axis.clone().applyQuaternion(q0)
  const delta = new T.Quaternion()
  return seconds => {
   const turns = spec.angleDeg
     ? spec.angleDeg / 360 * (1 - Math.abs((seconds / spec.seconds) % 2 - 1))
     : (seconds * spec.rpm / 60) % 1
   root.quaternion.copy(q0).multiply(delta.setFromAxisAngle(axis,turns*2*Math.PI))
-  root.position.copy(pivot).applyQuaternion(root.quaternion).negate().add(center)
+  root.position.copy(pivot).applyQuaternion(root.quaternion).negate().add(center).addScaledVector(forward,turns*(spec.pitchMm||0))
   root.updateMatrixWorld(true)
  }
 }
