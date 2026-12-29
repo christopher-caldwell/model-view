@@ -1,16 +1,13 @@
-# Model View and Smaller Talk handoff
+# Smaller Talk integration baseline
 
-Use `feature/model-view` in both repositories. This checkout includes the inspection
-experiments, the chat-bound installer and registered panel coverage through
-`aa39662`. The [Smaller Talk branch](https://github.com/christopher-caldwell/smaller_talk/tree/feature/model-view)
-includes the host fixes through `88e795c` and the
-[Mac setup and review steps](https://github.com/christopher-caldwell/smaller_talk/blob/feature/model-view/docs/model-view-handoff.md).
-No additional feature branches need to be merged into either checkout.
+[Smaller Talk 0.9.5](https://github.com/christopher-caldwell/smaller_talk/releases/tag/v0.9.5)
+ships the annotation host changes. Use the regular macOS app and Model View
+from `main`. Follow the [panel setup guide](../smaller-talk/README.md) to
+install the extension separately. No Preview app or host build is required.
 
-On a new Mac, follow the [panel setup guide](../smaller-talk/README.md) from this
-checkout and test the paired host build with a disposable profile. Use chat
-binding and a store outside the project. The installed 0.9.4 release supports
-draft panels and resizing but lacks the annotation changes below.
+The release paired host commit `88e3a0b` with Model View `8c1dcbd`. Keep chat
+binding enabled. For regression tests, use a disposable profile and a model
+store outside the test project to exercise registered storage permissions.
 
 ## Regression checks
 
@@ -56,8 +53,8 @@ native canvas hit. No provider account or personal design was used.
   ten local-panel integration tests. Model View passed the history and setup
   tests, blank-panel controls, project picker and the panel smoke suite.
 
-The installed 0.9.4 app was left running and was not retested. Shipping still
-requires review and release of the host annotation branch with the registered
-store fix. Keep the chat-bound registration. Older random-ID preview edits
-can be reviewed but must be reattached for further editing. No migration,
-merge, packaging or release was performed.
+## Compatibility
+
+Smaller Talk 0.9.4 shipped draft panels and resizing. Version 0.9.5 added
+editable annotations and numbered review links. Older Preview notes with
+random IDs can be reviewed. Reattach them to edit their comments.

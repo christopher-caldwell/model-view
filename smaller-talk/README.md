@@ -17,11 +17,13 @@ Setup installs locked JavaScript dependencies, builds the viewer and syncs two d
 - A different registration requires an explicit `--replace` after review. This only replaces the Model View manifest.
 - Chat binding is the default for Smaller Talk 0.9.4 and later. Switching from the folder picker starts a separate store without migrating existing designs.
 
-## Smaller Talk 0.9.4
+## Smaller Talk 0.9.5 and later
 
 Choose **New chat in this project** beside a project with a folder, then **Pane layout → Open Model View**. The global New chat button lacks project context. Choose **Add model to draft** or **Import STL or 3MF** before sending anything. The first send preserves the chat ID. Discarding the unsent draft retires its ID.
 
-The release shows titled attachments. It may display the full reference in chat. Preview-specific composer editing and numbered pin synchronization require additional host support.
+Click geometry to write a note. The composer lets you edit or remove each note separately. Numbered pins follow the draft order. Click a sent note to review the original selection. The agent receives the full snapshot reference while the transcript displays the comment. Copy and paste follow the focused field.
+
+Smaller Talk 0.9.4 supports chat binding and resizing but lacks the annotation editor and synchronized pins.
 
 For development, rebuild with `npm run build` and reload the pane. Close and reopen after Python changes. Restart Smaller Talk after changing registration. No Preview installation is needed.
 
