@@ -14,13 +14,15 @@ for(const v of [1,2]){
  fs.writeFileSync(script,template.replace(radius,'bore_radius = '+(v===1?11:6)))
  execFileSync(process.env.CAD||'python3',[script,dir+'/v'+v+'.json'],{env:{...process.env,PYTHONPATH:require('path').resolve('backend')}})
 }
-const store=fs.mkdtempSync(dir+'/browser-')
+// Match setup.py's default registration, outside the project folder.
+const project=dir+'/project',store=dir+'/ModelView/ChatHistory'
+fs.mkdirSync(project)
 const args=['backend/model.py','--store',store]
 async function test(){
  fs.mkdirSync('output/tests',{recursive:true})
  const p=spawn('python3',['smaller-talk/panel.py','--store',store],{stdio:['pipe','pipe','inherit'],env:{...process.env,HOME:dir}})
  const events=createInterface({input:p.stdout})[Symbol.asyncIterator]()
- p.stdin.write(JSON.stringify({type:'open',protocol:1,project:dir,chat:randomUUID()})+'\n')
+ p.stdin.write(JSON.stringify({type:'open',protocol:1,project,chat:randomUUID()})+'\n')
  const event=async()=>JSON.parse((await Promise.race([events.next(),new Promise((_,reject)=>setTimeout(()=>reject(Error('no draft')),3000).unref())])).value)
  const {url}=await event()
  let browser
@@ -34,7 +36,11 @@ async function test(){
   await page.goto(url)
   await page.click('#start')
   const init=await event()
-  const packetOf=e=>JSON.parse(fs.readFileSync(require('path').resolve(dir,e.text.split('"')[1])))
+  const packetOf=e=>{
+   const location=e.text.split('"')[1]
+   assert.equal(require('path').dirname(location),require('path').resolve(fs.realpathSync(store),'Selections'))
+   return JSON.parse(fs.readFileSync(location))
+  }
   const {model}=packetOf(init)
   const cli=(...cmd)=>execFileSync('python3',[...args,'--model',model,...cmd],{encoding:'utf8'})
   function publish(v){

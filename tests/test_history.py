@@ -84,6 +84,31 @@ class TestStore(TestCase):
             self.pub(1)
         self.assertEqual(len(self.store.history(self.a)), 1)
 
+    def test_review_requires_the_bound_mesh_and_local_selection(self):
+        from model import resolve_mark
+
+        self.pub()
+        pick = dict(
+            ref=self.a + "/1/nut/top", shape="fastener",
+            localMm=[1, 0, 0], assemblyMm=[1, 3, 3],
+            right=[1, 0, 0], towardViewer=[0, 1, 0],
+        )
+        packet = self.store.packet(self.a, 1, [pick])
+        key = "a" * 24
+        folder = self.store.folder / "Selections"
+        folder.mkdir()
+        path = folder / (key + ".json")
+        self.assertIsNone(resolve_mark(self.store, self.a, key, 1))
+        path.write_text(json.dumps(packet))
+        self.assertEqual(resolve_mark(self.store, self.a, key, 2)["number"], 2)
+        self.assertIsNone(resolve_mark(self.store, self.b, key, 1))
+        path.write_text(json.dumps(dict(packet, mesh="stale")))
+        self.assertIsNone(resolve_mark(self.store, self.a, key, 1))
+        path.write_text(json.dumps(packet))
+        other = folder.rename(self.store.folder / "other")
+        folder.symlink_to(other, target_is_directory=True)
+        self.assertIsNone(resolve_mark(self.store, self.a, key, 1))
+
     def test_target(self):
         self.pub()
         p = dict(

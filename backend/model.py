@@ -59,11 +59,14 @@ def resolve_mark(store, model, key, number):
         )
         path = store.folder / "Selections" / (key + ".json")
         require(
-            not path.is_symlink() and path.is_file() and path.stat().st_size <= 262144,
+            not path.parent.is_symlink()
+            and not path.is_symlink()
+            and path.is_file()
+            and path.stat().st_size <= 262144,
             "Bad file",
         )
         raw = path.read_bytes()
-        # Initial picks use a digest, edited notes use random snapshot IDs.
+        # Older preview edits may have random IDs. Validate against the bound mesh.
         packet = json.loads(raw)
         v = packet.get("edit", packet.get("version"))
         require(
@@ -306,13 +309,20 @@ def serve(store, model, adapter=None, *, browser=True):
         )
         raw = json.dumps(packet, separators=(",", ":")).encode()
         folder = store.folder / "Selections"
+        require(not folder.is_symlink(), "Invalid selection directory")
         folder.mkdir(exist_ok=True)
         snapshot = folder / (hashlib.sha256(raw).hexdigest()[:24] + ".json")
         try:
             with snapshot.open("xb") as file:
                 file.write(raw)
         except FileExistsError:
-            require(snapshot.read_bytes() == raw, "Selection snapshot mismatch")
+            require(
+                not snapshot.is_symlink()
+                and snapshot.is_file()
+                and snapshot.stat().st_size == len(raw)
+                and snapshot.read_bytes() == raw,
+                "Selection snapshot mismatch",
+            )
         adapter.draft(snapshot, heading, comment)
 
     class Handler(BaseHTTPRequestHandler):
