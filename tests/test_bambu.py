@@ -1,0 +1,144 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
+from zipfile import ZipFile
+import json
+
+import bambu
+import os
+import subprocess
+from examples.box import box
+from printing import mesh, write_3mf
+
+
+class TestBambu(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.config = root / "studio.conf"
+        self.prefs = root / "settings.json"
+        self.bundled = root / "profiles"
+        self.app = root / "Studio"
+        self.app.touch()
+        self.profile = dict(
+            machine="Test 0.4",
+            process="Standard",
+            filament="PLA",
+            plate="Textured PEI Plate",
+        )
+        for kind in ("machine", "process", "filament"):
+            folder = self.bundled / kind
+            folder.mkdir(parents=True)
+            (folder / "test.json").write_text(
+                json.dumps(
+                    dict(
+                        instantiation="true",
+                        name=self.profile[kind],
+                        nozzle_diameter=["0.4"],
+                        printer_model="Test",
+                        compatible_printers=["Test 0.4"],
+                    )
+                )
+            )
+        self.config.write_text(
+            json.dumps(
+                dict(
+                    presets=dict(
+                        machine="Test 0.4",
+                        process="Standard",
+                        filaments=["PLA", "PETG"],
+                    ),
+                    user_bed_type_list={"Test 0.4": "Textured PEI Plate"},
+                )
+            )
+        )
+        self.enterContext(
+            patch.multiple(
+                bambu,
+                ROOT=self.bundled,
+                PREFS=self.prefs,
+                CONFIG=self.config,
+                STUDIO=self.app,
+            )
+        )
+        bambu.catalog.cache_clear()
+        self.addCleanup(bambu.catalog.cache_clear)
+
+    def test_detect_override_and_missing_app(self):
+        self.assertEqual(bambu.settings()["detected"], self.profile)
+        self.assertEqual(bambu.settings()["format"], "bambu")
+        self.assertFalse(self.prefs.exists())
+        override = dict(self.profile, plate="High Temp Plate")
+        bambu.remember("bambu", override)
+        bambu.remember("stl", None)
+        self.assertEqual(bambu.settings()["profile"], override)
+        self.assertEqual(bambu.settings()["format"], "stl")
+        with self.assertRaises(ValueError):
+            bambu.remember("bambu", dict(self.profile, filament="../fake"))
+        self.assertEqual(bambu.settings()["profile"], override)
+        bambu.remember("bambu", override)
+        self.app.unlink()
+        self.assertEqual(bambu.settings()["format"], "3mf")
+
+    def test_reject_wrong_preset_or_missing_part(self):
+        path = self.bundled / "test.3mf"
+        with ZipFile(path, "w") as z:
+            z.writestr(
+                "Metadata/project_settings.config",
+                json.dumps(
+                    dict(
+                        printer_settings_id="Test 0.4",
+                        printer_model="Test",
+                        nozzle_diameter=["0.4"],
+                        curr_bed_type=self.profile["plate"],
+                        print_settings_id="Standard",
+                        filament_settings_id=["PLA"],
+                    )
+                ),
+            )
+            z.writestr(
+                "Metadata/model_settings.config",
+                '<config><object id="2"><metadata key="name" value="box"/></object><plate><model_instance><metadata key="object_id" value="2"/></model_instance></plate></config>',
+            )
+        machine = bambu.catalog()[0]["Test 0.4"]
+        bambu.verify(path, self.profile, machine, ["box"])
+        with self.assertRaisesRegex(ValueError, "part list"):
+            bambu.verify(path, self.profile, machine, ["box", "lid"])
+        with self.assertRaisesRegex(ValueError, "curr_bed_type"):
+            bambu.verify(path, dict(self.profile, plate="Cool Plate"), machine, ["box"])
+
+
+@skipUnless(
+    os.environ.get("MODEL_VIEW_TEST_BAMBU") == "1", "Optional Studio round trip"
+)
+class TestStudioRoundTrip(TestCase):
+    def test_reopen_without_overrides(self):
+        profile = bambu.settings()["profile"]
+        parts = [
+            (name, mesh(name, box()["shapes"]["box"], angle))
+            for name, angle in (("first", 0), ("second", 90))
+        ]
+        names = [part[0] for part in parts]
+        with TemporaryDirectory() as tmp:
+            source, result = Path(tmp) / "native.3mf", Path(tmp) / "reopened.3mf"
+            with source.open("wb") as f:
+                bambu.convert(f, parts, names, profile, write_3mf)
+            subprocess.run(
+                [
+                    str(bambu.STUDIO),
+                    "--arrange",
+                    "0",
+                    "--orient",
+                    "0",
+                    "--export-3mf",
+                    str(result),
+                    str(source),
+                ],
+                check=True,
+                cwd=tmp,
+                capture_output=True,
+                timeout=90,
+            )
+            bambu.verify(result, profile, bambu.catalog()[0][profile["machine"]], names)

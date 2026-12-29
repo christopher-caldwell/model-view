@@ -36,3 +36,7 @@ CAD="$PWD/.venv-cad/bin/python" npm run test:panel
 ```
 
 The first command runs the standard-library history and surface tests and the JavaScript motion check. Both browser tests use a locally installed Google Chrome through Playwright. The independent viewer test opens a disposable store and checks that annotation and mutation endpoints are blocked. The panel test uses a simulated host, disposable designs and the real CAD exporter. It needs the CAD environment and writes screenshots under `output/tests`. No live AI account or desktop host is required for the tests.
+
+## Bambu Studio round trip
+
+On a Mac with Bambu Studio and compatible saved presets, run `MODEL_VIEW_TEST_BAMBU=1 PYTHONPATH=backend python3 -m unittest tests.test_bambu`. This creates two boxes in a temporary directory, exports a project and asks Studio to reopen and save it with no profile overrides. The test compares object names, plate assignments and preset IDs. It never slices or sends a job.

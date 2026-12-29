@@ -47,7 +47,7 @@ A ref contains the model UUID, internal edit, instance and optional surface. Sco
 
 ## Slicer files
 
-On request, use `export N --format 3mf` or `export N --format stl`. Repeat `--part ID` to limit output to whole instances. Mark reference objects with `"printable": false` on their instances when authoring the scene. Verify the receipt against the requested edit and part IDs. Distinguish a geometry export from slicer validation and physical fit. See [export limits](integration.md#exporting-parts).
+For a native Bambu project, check `printer` first and use `export N --format bambu`. Treat the filament as a preset, never as evidence of a loaded spool. Only change saved preferences when asked. For portable geometry use `export N --format 3mf` or `export N --format stl`. Repeat `--part ID` to limit output to whole instances. Mark reference objects with `"printable": false` on their instances when authoring the scene. Verify the receipt against the requested edit and part IDs. Distinguish a geometry export from slicer validation and physical fit. See [export limits](integration.md#exporting-parts).
 
 ## Producing the viewer scene
 

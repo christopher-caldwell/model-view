@@ -38,6 +38,16 @@ The [3MF Core](https://3mf.io/spec/core-v1-3-0/) package stores one named object
 
 Export checks exact shared edges, winding, degenerate triangles and positive total signed volume. It rejects more than one million triangles per request. Fix open seams in the producer. These checks cannot rule out self-intersections, floating shells, poor fit or unsupported overhangs. Review the result in a slicer. Neither format includes printer settings, support decisions or toolpaths.
 
+### Bambu Studio projects on macOS
+
+Use `export N --format bambu` for a native project. The engine invokes the installed CLI at `/Applications/BambuStudio.app` in a temporary directory. It asks Studio to arrange the objects with automatic orientation disabled. It checks the resulting printer, nozzle, plate, process, filament, object names and plate assignments before exposing the file. Native exports carry a `-Bambu` suffix. A failure leaves the standard formats available.
+
+The viewer reads the saved machine, per-machine plate, process and first filament preset from Bambu Studio's local configuration. These describe slicer settings. They cannot confirm physical hardware, nozzle installation or loaded spools. This preview supports one filament and bundled single-nozzle BBL presets with explicit compatibility lists. Custom presets require choosing a bundled alternative. Plate choices still need review against the physical printer and material.
+
+With complete compatible settings, the first suggested format is Bambu Studio 3MF. Successful viewer exports remember the format and retain the most recent native profile in `~/.model-view/printing.json`, shared across local designs. Expand the summary and choose **Use Bambu Studio settings** to return to the detected presets. Saving the next native project remembers the change.
+
+Run `python3 backend/model.py printer` to see the detected and preferred settings, or add `--list` to include compatible choices. For an explicit preference change, pass `printer --set profile.json` with a JSON object containing exactly the four string fields from `profile` (`machine`, `plate`, `process`, `filament`). CLI exports use these preferences without changing them. Model View does not slice, send jobs or change Bambu Studio preferences.
+
 ## Geometry contract
 
 [The box example](../examples/box.py) is an executable reference. Each shape is a map of face IDs to a surface kind, flat XYZ coordinates in millimeters and flat zero-based triangle indices. Each instance places a named shape with a local Z rotation in degrees followed by a translation in millimeters. Instances can share geometry.

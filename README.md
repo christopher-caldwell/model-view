@@ -26,6 +26,8 @@ Drag to orbit, scroll to zoom, Shift-drag to pan and hover to identify a part. S
 
 Choose **Export parts** in the toolbar and check the parts you want from the displayed edit. The viewer saves to `~/Downloads/Model View`. On macOS, choose **Show in Finder** to select the saved file. A 3MF contains separate named objects. STL gives you one file per part, zipped together when you choose several. Both formats use millimeter coordinates.
 
+On macOS with Bambu Studio installed, **Bambu Studio 3MF** creates an editable project. Expand the printer summary to change the nozzle, plate, process or filament. The viewer remembers your last successful export format and native settings. Standard 3MF and STL remain available.
+
 You can also export the quick start example without opening the viewer.
 
 ```sh
@@ -50,7 +52,7 @@ The [integration guide](docs/integration.md) explains model IDs, edit history, g
 
 This is an early developer preview. The standalone viewer supports inspection and history browsing. A connected host enables annotation tools. The viewer never executes a model script on open. Review unfamiliar source before running it. Treat generated scripts as executable code and design files as private data. A connected agent may send context to its provider.
 
-The optional analyses use approximations. Playback illustrates motion. A successful analysis does not certify a printable design or a safe load. Printer profiles and slicing remain future work.
+The optional analyses use approximations. Playback illustrates motion. A successful analysis does not certify a printable design or a safe load. Review and slice the project in your slicer before printing.
 
 See [development and testing](docs/development.md) for setup, optional dependencies and verification.
 

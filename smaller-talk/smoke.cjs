@@ -64,7 +64,7 @@ async function test(){
   await page.mouse.click(297,277)
   await page.fill('#comment','Keep this pinned')
   await page.click('#export')
-  await page.selectOption('#exportDialog select','stl')
+  await page.selectOption('#exportFormat','stl')
   await page.click('#toggleParts')
   assert(await page.isDisabled('#exportDialog .primary'))
   await page.check('#exportParts input[value=bushing]')

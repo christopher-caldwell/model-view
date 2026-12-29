@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import hashlib, sys, json, argparse, secrets, webbrowser, shlex, os
 from http.server import HTTPServer, BaseHTTPRequestHandler
+import bambu
 from printing import export
 from history import Store, require, surface_labels
 
@@ -202,13 +203,22 @@ def serve(store, model, adapter=None, *, browser=True):
                     "/scene",
                     "/history",
                     "/export",
+                    "/printer",
                     "/reveal",
                 ):
                     return self.reply({}, 403)
+                if self.path == "/printer":
+                    return self.reply(bambu.settings())
                 if self.path == "/export":
                     try:
                         result = export(
-                            store, model, v, data["format"], data["parts"], EXPORTS
+                            store,
+                            model,
+                            v,
+                            data["format"],
+                            data["parts"],
+                            EXPORTS,
+                            data.get("profile"),
                         )
                     except OSError:
                         return self.reply(
@@ -221,6 +231,12 @@ def serve(store, model, adapter=None, *, browser=True):
                     if sys.platform == "darwin":
                         key = secrets.token_hex(16)
                         exports[key] = Path(result["path"])
+                    try:
+                        bambu.remember(data["format"], result.get("profile"))
+                    except OSError:
+                        return self.reply(
+                            dict(file=result["file"], reveal=key, preferenceError=True)
+                        )
                     return self.reply(dict(file=result["file"], reveal=key))
                 if self.path == "/reveal":
                     # Only reveal a file this viewer saved. Never accept a client path.
@@ -329,9 +345,16 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     output = sub.add_parser("export", help="Save printable parts from one edit")
     output.add_argument("version", type=int)
-    output.add_argument("--format", choices=["3mf", "stl"], required=True)
+    output.add_argument("--format", choices=["3mf", "stl", "bambu"], required=True)
     output.add_argument("--part", action="append")
     output.add_argument("--output-dir", type=Path, default=EXPORTS)
+    printer = sub.add_parser(
+        "printer", help="Inspect or save local printing preferences"
+    )
+    printer.add_argument(
+        "--set", type=Path, help="JSON with machine, plate, process and filament"
+    )
+    printer.add_argument("--list", action="store_true")
     sub.add_parser("history")
     sub.add_parser("init").add_argument(
         "--id", help="Stable project UUID for idempotent binding"
@@ -363,6 +386,13 @@ def main():
         if action == "restore":
             subp.add_argument("--base", required=True, type=int)
     args = parser.parse_args()
+    if args.action == "printer":
+        if args.set:
+            bambu.remember("bambu", json.loads(args.set.read_text()))
+        preferences = bambu.settings()
+        if not args.list:
+            preferences.pop("machines")
+        return send(preferences)
     if args.action in ("references", "analyze"):
         script = HERE / (
             "references.py" if args.action == "references" else "analysis_tools.py"

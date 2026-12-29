@@ -1,4 +1,4 @@
-"""Geometry-only exports from immutable scene meshes. No CAD or slicer runtime."""
+"""Part exports from immutable scene meshes. No CAD or slicer runtime."""
 
 import json
 import math
@@ -117,9 +117,9 @@ def write_3mf(out, parts):
             emit("</resources><build>" + "".join(build) + "</build></model>")
 
 
-def export(store, model, edit, fmt, requested, folder):
+def export(store, model, edit, fmt, requested, folder, profile=None):
     require(type(edit) is int and edit > 0, "Choose a saved edit.")
-    require(fmt in ("3mf", "stl"), "Choose 3MF or STL.")
+    require(fmt in ("3mf", "stl", "bambu"), "Choose a supported export format.")
     version = store.version(model, edit)
     scene = json.loads(store.read(version["mesh"]))
     items = {k: v for k, v in scene["instances"].items() if v.get("printable", True)}
@@ -144,14 +144,20 @@ def export(store, model, edit, fmt, requested, folder):
     )
     stem = re.sub(r"[^A-Za-z0-9_-]+", "-", version["title"]).strip("-") or "model"
     base = f"{stem}-edit-{edit}"
-    suffix = "3mf" if fmt == "3mf" else "zip" if len(names) > 1 else "stl"
+    suffix = "3mf" if fmt in ("3mf", "bambu") else "zip" if len(names) > 1 else "stl"
     if len(names) == 1:
         base += "-" + names[0]
+    if fmt == "bambu":
+        base += "-Bambu"
     folder = Path(folder).expanduser().resolve()
     folder.mkdir(parents=True, exist_ok=True)
     # Only expose complete files. A hard link also prevents overwriting another export.
     with tempfile.NamedTemporaryFile(dir=folder) as out:
-        if fmt == "3mf":
+        if fmt == "bambu":
+            from bambu import convert
+
+            profile = convert(out, parts, names, profile, write_3mf)
+        elif fmt == "3mf":
             write_3mf(out, parts)
         elif suffix == "stl":
             write_stl(out, *next(parts)[1])
@@ -170,4 +176,9 @@ def export(store, model, edit, fmt, requested, folder):
                 continue
         else:
             raise ValueError("Too many exports with the same name.")
-    return dict(path=str(path), file=path.name, edit=edit, parts=names, triangles=count)
+    receipt = dict(
+        path=str(path), file=path.name, edit=edit, parts=names, triangles=count
+    )
+    if fmt == "bambu":
+        receipt["profile"] = profile
+    return receipt
