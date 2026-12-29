@@ -1,0 +1,11 @@
+{
+  "id": "model-view",
+  "name": "Model View",
+  "command": "/absolute/path/to/python3",
+  "args": [
+    "/absolute/path/to/model-view/smaller-talk/panel.py",
+    "--project-picker",
+    "--store",
+    "/absolute/path/to/private/model-view-store"
+  ]
+}

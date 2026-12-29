@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="panel" content="SESSION_TOKEN"><title>Model View</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#0f172a;background:#f8fafc;font:14px -apple-system,BlinkMacSystemFont,sans-serif}
+main{max-width:420px;padding:clamp(18px,6vw,32px);margin:10vh auto}
+small{font-weight:600;color:#0f766e}h1{font-size:23px;letter-spacing:-.5px;margin:10px 0}
+p{line-height:1.5;color:#475569;margin:0 0 20px}form{display:flex;gap:8px}
+input,button{font:inherit;padding:10px 12px;background:white;border:1px solid #cbd5e1;border-radius:7px;color:inherit}
+input{min-width:0;flex:1}button{cursor:pointer;font-weight:500;text-align:left;overflow-wrap:anywhere}button:hover{background:#e2e8f0}
+form button{background:#334155;color:white;border-color:transparent}form button:hover{background:#1e293b}
+:focus-visible{outline:3px solid #0f766e;outline-offset:2px}nav{display:grid;gap:7px}nav:not(:empty){border-top:1px solid #e2e8f0;margin-top:20px;padding-top:20px}
+[role=alert]{color:#991b1b;margin-top:10px}
+</style>
+<main><small>Model View</small><h1>Choose a design</h1>
+<p>Designs belong to this project. Reopen one below or start a new one.</p>
+<form><input aria-label="Design name" placeholder="New design name" maxlength="64" required><button>Create</button></form>
+<div role="alert"></div><nav aria-label="Project designs">DESIGN_BUTTONS</nav></main>
+<script src="/choose.js"></script></html>

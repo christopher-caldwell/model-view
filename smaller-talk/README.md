@@ -1,14 +1,22 @@
 # Smaller Talk panel
 
-This optional adapter binds a chat UUID to a local Model View design. It communicates over newline-delimited JSON on standard input and output. The engine and viewer run without this directory.
+This optional adapter opens a design by project folder or by chat UUID. It communicates over newline-delimited JSON on standard input and output. The engine and viewer run without this directory.
 
-## Registration
+## Smaller Talk 0.9.3
 
-Build the viewer using `npm ci && npm run build` from the repository root. The desktop host must support manual panels, protocol version 1, the `include_chat_id` option and draft attachments. Development used a modified Smaller Talk preview. Compatibility with other desktop releases has not been verified.
+Build the viewer with `npm ci && npm run build`. Copy [the release manifest](release.example.json) to `panels/model-view.json` in the Smaller Talk data folder. Substitute absolute paths to Python, this checkout’s panel.py and a private store. Use a Python environment with the analysis dependencies for optional measurements. Restart Smaller Talk once after changing the manifest.
 
-Copy [the example manifest](model-view.example.json) to the host profile's panels directory as `model-view.json`, substituting absolute paths for the Python interpreter, this adapter and a private store. Keep the checkout accessible to the agent. Use a separate store for tests. Restart the host to reload its registrations. No desktop executable or user profile is included.
+In an **existing saved chat in a project with a folder**, choose **Pane layout → Open Model View**. A new chat must have its first message saved before 0.9.3 enables an ordinary panel. Enter a design name and select **Create**, or select an existing name. Choose **Import STL or 3MF** to load local files directly or **Add model to draft** to give the agent context.
 
-## Start a design
+The release sends the project path only. The picker keeps a separate local store per resolved folder path. Chats sharing that folder see the same list. Moving a folder changes its lookup key. Reload keeps the same design. Close and reopen the pane to choose again. The adapter leaves the chat extension slot free. Draft notes can be removed and recreated. Editing a saved attachment, synchronized pins and automatic per-chat selection require host support. Preview designs remain in their own store.
+
+For development, rebuild the viewer with `npm run build` and reload the pane. Close and reopen the pane after Python changes. Run `node tests/project-picker.cjs` with Chrome installed to test the release protocol.
+
+## Preview registration
+
+For a host supporting `include_chat_id`, use [the chat-bound manifest](model-view.example.json) instead. Give it a separate store. Restart after changing the manifest.
+
+## Start a design in Preview
 
 Expand the sidebar and click **+** beside the project name (**New chat in this project**). The global **New chat** button creates a draft outside a project, where Smaller Talk disables the panel. Choose **Pane layout → Open Model View**. No first message is required in the preview.
 

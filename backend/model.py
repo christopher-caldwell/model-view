@@ -199,17 +199,21 @@ def serve(store, model, adapter=None, *, browser=True):
     exports = {}
     delivered = 0
     token = secrets.token_hex(24)
-    cmd = shlex.join(
-        [
-            sys.executable,
-            str(HERE / "model.py"),
-            "--store",
-            str(store.folder),
-            "--model",
-            model,
-        ]
-    )
 
+    def command():
+        return shlex.join(
+            [
+                sys.executable,
+                str(HERE / "model.py"),
+                "--store",
+                str(store.folder),
+                "--model",
+                model,
+            ]
+        )
+
+    catalog = getattr(adapter, "catalog", None)
+    require(model or catalog, "Missing model or design catalog")
     chooser = getattr(adapter, "choose_mesh", None)
 
     def context(v, picks, comment):
@@ -256,11 +260,15 @@ def serve(store, model, adapter=None, *, browser=True):
             if v
             else title
         )[:150]
+        if catalog:
+            heading = (catalog.name + " · " + heading)[:150] if v else catalog.name
         packet.update(edit=v, publishedVersion=release)
         if comment:
             packet["comment"] = comment
         packet.update(
-            currentAtCapture=head, tool=cmd, guide=str(HERE.parent / "docs/agent.md")
+            currentAtCapture=head,
+            tool=command(),
+            guide=str(HERE.parent / "docs/agent.md"),
         )
         raw = json.dumps(packet, separators=(",", ":")).encode()
         folder = store.folder / "Selections"
@@ -295,6 +303,14 @@ def serve(store, model, adapter=None, *, browser=True):
         def do_GET(self):
             if self.headers.get("Host") != host:
                 return self.reply({}, 403)
+            if model is None:
+                if self.path == "/":
+                    return self.reply(
+                        catalog.page(token), mime="text/html; charset=utf-8"
+                    )
+                if self.path == "/choose.js":
+                    return self.reply(catalog.script(), mime="text/javascript")
+                return self.reply({}, 404)
             if self.path == "/":
                 page = (
                     (VIEWER / "index.html").read_text().replace("SESSION_TOKEN", token)
@@ -307,6 +323,7 @@ def serve(store, model, adapter=None, *, browser=True):
             self.reply({}, 404)
 
         def do_POST(self):
+            nonlocal model, token
             if (
                 self.headers.get("Host") != host
                 or self.headers.get("Origin") != origin
@@ -315,6 +332,13 @@ def serve(store, model, adapter=None, *, browser=True):
                 return self.reply({}, 403)
             try:
                 length = int(self.headers.get("Content-Length", 0))
+                if model is None:
+                    require(
+                        self.path == "/choose" and 0 < length <= 1024, "Choose a design"
+                    )
+                    model = catalog.choose(json.loads(self.rfile.read(length)))
+                    token = secrets.token_hex(24)
+                    return self.reply({"ok": True})
                 if self.path == "/import-set":
                     require(0 < length <= MAX_FILE + 65536, "Invalid import size.")
                     raw = self.rfile.read(length)
@@ -442,6 +466,7 @@ def serve(store, model, adapter=None, *, browser=True):
                         dict(
                             model=model,
                             annotations=adapter is not None,
+                            designName=catalog.name if catalog else None,
                             nativeImport=callable(chooser),
                             motionStamp=stamp,
                             **status,

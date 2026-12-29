@@ -632,7 +632,7 @@ function labels(){
  $('main').hidden=!!item
  $('nav').hidden=versions.hidden=!item
  if(!item)return
- $('b').textContent=item.title
+ $('b').textContent=state.designName||item.title
  $('header small').textContent=item.note
  versions.dataset.edit=viewed
  versions.textContent=badge(viewed)+' ▾'
@@ -702,6 +702,10 @@ async function poll(force=false){
   if(!next.edits)throw Error('Close and reopen Model View to update.')
   standalone=!next.annotations;modelId=next.model
   $('#start').hidden=standalone
+  if(next.designName&&!next.head){
+   $('main h2').textContent=next.designName
+   $('main h2').style.overflowWrap='anywhere'
+  }
   if(standalone){
    $('main h2').textContent='Open a model'
    $('main p').textContent='Drop STL or 3MF files here, or choose files. STL dimensions use millimeters.'

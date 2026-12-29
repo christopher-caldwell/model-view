@@ -1,6 +1,9 @@
 """Smaller Talk protocol v1. Start one local viewer per chat."""
 
 import argparse
+import hashlib
+import html
+from uuid import uuid4
 import json
 import os
 from pathlib import Path
@@ -107,20 +110,89 @@ class Panel:
         send(dict(type="draft", title=heading, text=text))
 
 
+class Catalog:
+    """Manual selection for hosts that only provide a project directory."""
+
+    def __init__(self, store):
+        self.store = store
+        self.name = None
+        store.db.execute(
+            "CREATE TABLE IF NOT EXISTS panel_designs(name TEXT PRIMARY KEY COLLATE NOCASE, model TEXT UNIQUE NOT NULL)"
+        )
+
+    def page(self, token):
+        buttons = "".join(
+            f'<button type="button" data-id="{html.escape(row["model"])}">{html.escape(row["name"])}</button>'
+            for row in self.store.db.execute(
+                "SELECT * FROM panel_designs ORDER BY name"
+            )
+        )
+        return (
+            Path(__file__)
+            .with_name("choose.html")
+            .read_text()
+            .replace("SESSION_TOKEN", token)
+            .replace("DESIGN_BUTTONS", buttons)
+            .encode()
+        )
+
+    def script(self):
+        return Path(__file__).with_name("choose.js").read_bytes()
+
+    def choose(self, data):
+        if not isinstance(data, dict):
+            raise ValueError("Choose a design")
+        db = self.store.db
+        if set(data) == {"name"} and isinstance(data["name"], str):
+            name = data["name"].strip()
+            if not (1 <= len(name) <= 64 and name.isprintable()):
+                raise ValueError("Enter a design name up to 64 characters.")
+            model = str(uuid4())
+            with db:
+                if not db.execute(
+                    "INSERT OR IGNORE INTO panel_designs VALUES(?,?)", (name, model)
+                ).rowcount:
+                    raise ValueError(
+                        "That name is in use. Reopen the design or choose a different name."
+                    )
+                db.execute("INSERT INTO bindings VALUES(?,?)", (str(uuid4()), model))
+        elif set(data) == {"id"} and isinstance(data["id"], str):
+            row = db.execute(
+                "SELECT name,model FROM panel_designs WHERE model=?", (data["id"],)
+            ).fetchone()
+            if not row:
+                raise ValueError("Unknown project design.")
+            name, model = row
+        else:
+            raise ValueError("Choose an existing design or enter a new name.")
+        self.name = name
+        return model
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument("--store", required=True, type=Path)
+    parser.add_argument("--project-picker", action="store_true")
     args = parser.parse_args()
     event = json.loads(sys.stdin.readline())
     if (
         event.get("type") != "open"
         or event.get("protocol") != 1
-        or not event.get("chat")
+        or not event.get("project")
     ):
         raise ValueError("Open Model View from a chat with a stable UUID.")
-    store = Store(args.store)
-    serve(store, store.bind(event["chat"]), Panel(event["project"]))
+    panel = Panel(event["project"])
+    if args.project_picker:
+        key = hashlib.sha256(os.fsencode(panel.project)).hexdigest()
+        store = Store(args.store / "projects" / key)
+        panel.catalog = Catalog(store)
+        serve(store, None, panel)
+    else:
+        if not event.get("chat"):
+            raise ValueError("This host needs the --project-picker adapter option.")
+        store = Store(args.store)
+        serve(store, store.bind(event["chat"]), panel)
 
 
 if __name__ == "__main__":
