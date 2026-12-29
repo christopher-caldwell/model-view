@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import threading
+import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from model import serve
@@ -16,7 +17,33 @@ def send(message):
     print(json.dumps(message, ensure_ascii=False), flush=True)
 
 
+def mac_choose_mesh():
+    # WKWebView hosts may omit the HTML file-input delegate.
+    script = """
+    ObjC.import('AppKit')
+    const app = $.NSApplication.sharedApplication
+    app.setActivationPolicy($.NSApplicationActivationPolicyAccessory)
+    const picker = $.NSOpenPanel.openPanel
+    picker.title = 'Import STL or 3MF'
+    picker.allowedFileTypes = ['stl', '3mf']
+    picker.allowsMultipleSelection = false
+    app.activateIgnoringOtherApps(true)
+    picker.runModal === $.NSModalResponseOK ? ObjC.unwrap(picker.URL.path) : ''
+    """
+    try:
+        result = subprocess.run(
+            ["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
+            capture_output=True, text=True, timeout=180, check=True,
+        )
+    except subprocess.SubprocessError as err:
+        raise ValueError("File chooser unavailable. Try again or drop a file.") from err
+    name = result.stdout.removesuffix("\n")
+    return Path(name) if name else None
+
+
 class Panel:
+    choose_mesh = staticmethod(mac_choose_mesh) if sys.platform == "darwin" else None
+
     def __init__(self, project):
         self.project = Path(project).resolve()
         self.marks = (0, [], None, 0)

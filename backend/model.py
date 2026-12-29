@@ -77,6 +77,18 @@ def resolve_mark(store, model, key, number):
         return None
 
 
+def import_path(store, model, path):
+    p = path.resolve(strict=True)
+    require(
+        not any(x == ".env" or x.startswith(".env.") for x in p.parts)
+        and p.suffix.lower() in (".stl", ".3mf")
+        and p.is_file()
+        and p.stat().st_size <= MAX_FILE,
+        "Choose an STL or 3MF up to 32 MiB.",
+    )
+    return ingest(store, model, p.name, p.read_bytes())
+
+
 def serve(store, model, adapter=None, *, browser=True):
     if not (VIEWER / "app.js").is_file():
         raise ValueError("Run npm run build first")
@@ -93,6 +105,8 @@ def serve(store, model, adapter=None, *, browser=True):
             model,
         ]
     )
+
+    chooser = getattr(adapter, "choose_mesh", None)
 
     def context(v, picks, comment):
         require(
@@ -218,6 +232,13 @@ def serve(store, model, adapter=None, *, browser=True):
                     return self.reply({}, 403)
                 if self.path == "/preflight":
                     return self.reply(preflight(store, model, v, data.get("parts")))
+                if self.path == "/choose-mesh" and callable(chooser):
+                    store.check(model, 0)
+                    try:
+                        path = chooser()
+                        return self.reply(import_path(store, model, path) if path else {})
+                    except OSError:
+                        raise ValueError("Cannot open that file. Check file permissions.")
                 if self.path == "/printer":
                     return self.reply(bambu.settings())
                 if self.path == "/export":
@@ -304,6 +325,7 @@ def serve(store, model, adapter=None, *, browser=True):
                         dict(
                             model=model,
                             annotations=adapter is not None,
+                            nativeImport=callable(chooser),
                             motionStamp=stamp,
                             **status,
                         )
@@ -434,15 +456,7 @@ def main():
     store = Store(args.store)
     model = args.model
     if args.action == "import":
-        p = args.file.resolve(strict=True)
-        require(
-            not any(x == ".env" or x.startswith(".env.") for x in p.parts)
-            and p.suffix.lower() in (".stl", ".3mf")
-            and p.is_file()
-            and p.stat().st_size <= MAX_FILE,
-            "Choose an STL or 3MF up to 32 MiB.",
-        )
-        return send(ingest(store, model, p.name, p.read_bytes()))
+        return send(import_path(store, model, args.file))
     if args.action == "open" and model is None:
         from uuid import uuid4
 

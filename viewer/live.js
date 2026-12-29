@@ -664,7 +664,16 @@ async function importMesh(files){
  finally{changing=importer.disabled=$('#start').disabled=false;fileInput.value=''}
  await poll(true)
 }
-importer.onclick=()=>fileInput.click()
+importer.onclick=async()=>{
+ if(!state.nativeImport)return fileInput.click()
+ if(head||changing||pending)return
+ changing=importer.disabled=$('#start').disabled=true
+ $('#status').textContent=''
+ try{await api('choose-mesh')}
+ catch(err){$('#status').textContent=err.message}
+ finally{changing=importer.disabled=$('#start').disabled=false}
+ await poll(true)
+}
 fileInput.onchange=()=>importMesh(fileInput.files)
 document.ondragover=e=>{e.preventDefault();if(!head)$('main').classList.add('dragging')}
 document.ondragleave=()=>$('main').classList.remove('dragging')

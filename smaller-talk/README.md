@@ -8,7 +8,14 @@ Build the viewer using `npm ci && npm run build` from the repository root. The d
 
 Copy [the example manifest](model-view.example.json) to the host profile's panels directory as `model-view.json`, substituting absolute paths for the Python interpreter, this adapter and a private store. Keep the checkout accessible to the agent. Use a separate store for tests. Restart the host to reload its registrations. No desktop executable or user profile is included.
 
-Open Model View from the pane layout menu. For an empty chat, add the model context to the draft and describe the design in the composer. Hover to preview a part, click to annotate and use the dropdown to narrow the target. Shift-click groups points. Enter adds the note to the draft. Sending is a separate action.
+## Start a design
+
+Expand the sidebar and click **+** beside the project name (**New chat in this project**). The global **New chat** button creates a draft outside a project, where Smaller Talk disables the panel. Choose **Pane layout → Open Model View**. No first message is required in the preview.
+
+- For a new design, choose **Add model to draft** and describe the design in the composer.
+- For an existing file, choose **Import STL or 3MF** in the empty panel. This uses the local importer without a provider call.
+
+Hover to preview a part, click to annotate and use the dropdown to narrow the target. Shift-click groups points. Enter adds the note to the draft. Sending is a separate action.
 
 ## Protocol
 
