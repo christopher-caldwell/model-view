@@ -124,6 +124,35 @@ def remember(fmt, profile):
     Path(f.name).replace(PREFS)
 
 
+def resolve_preset(path, stack=()):
+    """Studio's CLI accepts partial JSON without resolving preset inheritance."""
+    require(path not in stack and len(stack) < 20, "Circular Bambu preset.")
+    item = read(path)
+    require(item, "Missing Bambu preset dependency.")
+    result = {}
+    parents = ([item["inherits"]] if item.get("inherits") else []) + item.get(
+        "include", []
+    )
+    for name in parents:
+        require(Path(name).name == name, "Invalid preset dependency.")
+        result.update(resolve_preset(path.parent / (name + ".json"), (*stack, path)))
+    result.update(item)
+    for key in ("include", "inherits"):
+        result.pop(key, None)
+    return result
+
+
+def materialize(profile, folder):
+    files = catalog()[1]
+    result = []
+    for kind in ("machine", "process", "filament"):
+        preset = resolve_preset(files[kind, profile[kind]])
+        path = Path(folder) / (kind + ".json")
+        path.write_text(json.dumps(preset))
+        result.append(path)
+    return result
+
+
 def verify(path, profile, machine, names):
     with ZipFile(path) as z:
         project = json.loads(z.read("Metadata/project_settings.config"))
@@ -136,6 +165,25 @@ def verify(path, profile, machine, names):
         print_settings_id=profile["process"],
         filament_settings_id=[profile["filament"]],
     )
+    files = catalog()[1]
+    for kind, fields in (
+        (
+            "machine",
+            [
+                "printable_area",
+                "printable_height",
+                "bed_exclude_area",
+                "machine_start_gcode",
+                "machine_end_gcode",
+            ],
+        ),
+        ("process", ["layer_height", "wall_loops", "sparse_infill_density"]),
+        ("filament", ["nozzle_temperature", "textured_plate_temp"]),
+    ):
+        resolved = resolve_preset(files[kind, profile[kind]])
+        for field in fields:
+            if field in resolved:
+                expected[field] = resolved[field]
     for key, value in expected.items():
         require(
             project.get(key) == value,
@@ -162,10 +210,8 @@ def convert(out, parts, names, profile, writer):
         valid(profile, machines),
         "Choose a printer, plate, process and filament in export settings.",
     )
-    machine, process, filament = [
-        files[k, profile[k]] for k in ("machine", "process", "filament")
-    ]
     with tempfile.TemporaryDirectory(prefix="model-view-") as tmp:
+        machine, process, filament = materialize(profile, tmp)
         source, result = Path(tmp) / "parts.3mf", Path(tmp) / "project.3mf"
         with source.open("wb") as f:
             writer(f, parts)

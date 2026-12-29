@@ -4,6 +4,14 @@ Model View is a local 3D workspace for coding agents. An agent generates a model
 
 The engine runs on Python and SQLite. The viewer uses Three.js. Any tool that can run local commands and read JSON can work with the same design. No account, hosted database or AI provider is required to run the example.
 
+## Import an existing model
+
+After building the viewer, run `python3 backend/model.py open` or open an empty Smaller Talk panel. Choose **Import STL or 3MF** or drop a single file. The equivalent agent command is `python3 backend/model.py import path/to/model.3mf`. Supply `--model ID` before `import` to target an existing blank design. The command returns a small JSON receipt and requires no CAD or AI runtime.
+
+STL uses millimeters. A 3MF build item becomes a selectable instance. The viewer preserves its placement and reads Bambu plate assignments when available. Meshes lack the original CAD feature history. Import accepts one file up to 32 MiB, 400,000 placed triangles and a 32 MiB decoded scene. Unsupported modifiers and negative volumes are rejected. The viewer ignores embedded scripts, slicer settings and colors. **Original file** returns the exact input bytes, including any embedded settings. Other formats create a fresh layout.
+
+For a new export, **Check geometry & overhangs** optionally screens the selected parts for mesh errors, flat bed contact and steep downward surfaces. It does not slice, change supports or save an edit.
+
 ## Try it
 
 Run these commands from the repository root in a POSIX shell. The example needs Python 3.12 or 3.13, Node.js 22 or newer, npm and a WebGL browser. It uses a plain Python box so you can try the whole data path without installing CAD libraries.

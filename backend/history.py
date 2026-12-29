@@ -150,6 +150,12 @@ def validate(scene):
         )
         require(vector(part.get("origin")) and finite(part.get("yaw")), "Invalid pose")
         require(type(part.get("printable", True)) is bool, "Invalid printable flag")
+        require(
+            "plate" not in part
+            or type(part["plate"]) is int
+            and 0 < part["plate"] <= 2000,
+            "Invalid plate",
+        )
         total += len(shapes[part["shape"]])
     require(total <= 30000, "Too many placed faces")
 
@@ -169,6 +175,7 @@ class Store:
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS bindings(chat TEXT PRIMARY KEY, model TEXT UNIQUE NOT NULL);
         CREATE TABLE IF NOT EXISTS objects(hash TEXT PRIMARY KEY, bytes BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS imports(model TEXT, source TEXT, original TEXT, PRIMARY KEY(model, source));
         CREATE TABLE IF NOT EXISTS versions(model TEXT, v INTEGER, title TEXT, note TEXT,
         created TEXT DEFAULT CURRENT_TIMESTAMP, source TEXT, mesh TEXT, restored INTEGER,
         PRIMARY KEY(model,v));
@@ -310,7 +317,9 @@ class Store:
             )
             return target
 
-    def save(self, model, base, title, note, source, mesh, restored=None):
+    def save(
+        self, model, base, title, note, source, mesh, restored=None, *, original=None
+    ):
         require(
             0 < len(source) <= 2**20 and 0 < len(mesh) <= 32 * 2**20,
             "Invalid source or mesh size",
@@ -346,6 +355,12 @@ class Store:
             head = self.db.execute(
                 "SELECT coalesce(max(v),0) FROM versions WHERE model=?", (model,)
             ).fetchone()[0]
+            if original is not None:
+                digest = hashlib.sha256(original).hexdigest()
+                objects.append((digest, zlib.compress(original, 1)))
+                self.db.execute(
+                    "INSERT INTO imports VALUES(?,?,?)", (model, objects[0][0], digest)
+                )
             self.db.executemany("INSERT OR IGNORE INTO objects VALUES(?,?)", objects)
             self.db.execute(
                 "INSERT INTO versions(model,v,title,note,source,mesh,restored) VALUES(?,?,?,?,?,?,?)",
@@ -358,6 +373,19 @@ class Store:
                 "INSERT OR REPLACE INTO cursors VALUES(?,?,'[]')", (model, head + 1)
             )
         return head + 1
+
+    def imported(self, model, v):
+        version = self.version(model, v)
+        return self.db.execute(
+            """SELECT original FROM imports JOIN versions USING(model,source)
+            WHERE model=? AND v=1 AND source=? AND mesh=?""",
+            (model, version["source"], version["mesh"]),
+        ).fetchone()
+
+    def original(self, model, v):
+        row = self.imported(model, v)
+        require(row, "This edit has no imported file.")
+        return self.read(row[0])
 
     def restore(self, model, base, v):
         require(type(v) == int and 0 < v and v != base, "Select a different edit")

@@ -46,9 +46,11 @@ function anchor(pick){
  const root=parts.get(pick.ref.split('/')[2])
  return new T.Vector3().fromArray(pick.localMm).applyMatrix4(root.matrixWorld)
 }
-let printable=[]
-setupExport(api,()=>({edit:viewed,title:rows.find(x=>x.v===viewed).title,names:printable}))
+let printable=[],importInfo,plates
+setupExport(api,()=>({edit:viewed,title:rows.find(x=>x.v===viewed).title,names:printable,importInfo,plates}))
 function display(model,v,keepView){
+ importInfo=model.importInfo
+ plates=Object.fromEntries(Object.entries(model.instances).map(([k,v])=>[k,v.plate]))
  printable=Object.keys(model.instances).filter(id=>model.instances[id].printable!==false)
  pause();drives=[];elapsed=0;play.hidden=!model.motion
  colors=componentColors(model,colors)
@@ -84,7 +86,7 @@ function display(model,v,keepView){
    geometries.set(key,[g,new T.EdgesGeometry(g,32)])
   }
   const [g,edges]=geometries.get(key)
-  const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.52,metalness:.16}))
+  const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color,flatShading:type==="MESH",side:T.DoubleSide,roughness:.52,metalness:.16}))
   mesh.userData={p,f,color,type,shape}
   faces.push(mesh)
   root.add(mesh)
@@ -573,8 +575,8 @@ async function poll(force=false){
   standalone=!next.annotations;modelId=next.model
   $('#start').hidden=standalone
   if(standalone){
-   $('main h2').textContent='Waiting for geometry'
-   $('main p').textContent='Save an edit from your modeling tool to see it here.'
+   $('main h2').textContent='Open a model'
+   $('main p').textContent='Drop an STL or 3MF here, or choose a file. STL dimensions use millimeters.'
    $('#hint').textContent='Hover to identify · Drag to orbit · Shift-drag to pan'
   }
   if(dragging)return
@@ -641,3 +643,33 @@ $('#start').onclick=()=>attach($('#start'),[])
 action.onclick=()=>attach(action,selected)
 setInterval(readMarks,300)
 poll();setInterval(()=>poll(),1200)
+
+const importer=$('#importFile'),fileInput=$('#meshFile')
+async function importMesh(files){
+ if(head||changing||pending)return
+ const status=$('#status')
+ if(files.length!==1){status.textContent='Choose a single STL or 3MF project.';return}
+ const file=files[0]
+ if(!file.size||file.size>32*1024*1024||!/[.](stl|3mf)$/i.test(file.name)||/^\.env\./i.test(file.name)){
+  status.textContent='Choose an STL or 3MF up to 32 MiB.';return
+ }
+ changing=importer.disabled=$('#start').disabled=true
+ status.textContent='Importing locally…'
+ try{
+  const response=await fetch('/import',{method:'POST',headers:{'X-Panel':panel,'X-Filename':encodeURIComponent(file.name)},body:file})
+  const result=await response.json()
+  if(!response.ok)throw Error(result.error||'Import failed.')
+  status.textContent=''
+ }catch(err){status.textContent=err.message}
+ finally{changing=importer.disabled=$('#start').disabled=false;fileInput.value=''}
+ await poll(true)
+}
+importer.onclick=()=>fileInput.click()
+fileInput.onchange=()=>importMesh(fileInput.files)
+document.ondragover=e=>{e.preventDefault();if(!head)$('main').classList.add('dragging')}
+document.ondragleave=()=>$('main').classList.remove('dragging')
+document.ondrop=e=>{
+ e.preventDefault();$('main').classList.remove('dragging')
+ if(head){msg.textContent='Open a new design to import another model.';return}
+ importMesh(e.dataTransfer.files)
+}

@@ -1,0 +1,96 @@
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from zipfile import ZipFile
+
+from examples.box import box
+from history import Store
+from importing import ingest
+from printing import export, mesh, preflight, write_3mf, write_stl
+
+
+class TestImport(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(tmp.name)
+        self.addCleanup(self.store.db.close)
+        self.dest = Path(tmp.name)
+        self.block = mesh("block", box()["shapes"]["box"], 0)
+
+    def test_duplicate_names_and_original(self):
+        data = io.BytesIO()
+        write_3mf(data, [("block", self.block)] * 2)
+        raw = data.getvalue()
+        result = ingest(self.store, None, "pair.3mf", raw)
+        model = result["model"]
+        self.assertEqual(result["triangles"], 24)
+        instances = self.store.scene(model, 1)["instances"]
+        self.assertEqual(list(instances), ["block", "block-2"])
+        self.assertNotEqual(
+            instances["block"]["origin"], instances["block-2"]["origin"]
+        )
+        with self.assertRaises(ValueError):
+            ingest(self.store, model, "duplicate.3mf", raw)
+        receipt = export(self.store, model, 1, "original", None, self.dest)
+        self.assertEqual(Path(receipt["path"]).read_bytes(), raw)
+        self.assertEqual(self.store.cursor(model)[0], 1)
+
+    def test_binary_and_ascii(self):
+        data = io.BytesIO()
+        write_stl(data, *self.block)
+        model = ingest(self.store, None, "block.stl", data.getvalue())["model"]
+        report = preflight(self.store, model, 1)["parts"][0]
+        self.assertEqual(report["bedContactMm2"], 960)
+        self.assertEqual(report["steepAreaMm2"], 0)
+        raw = b"solid open\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid"
+        model = ingest(self.store, None, "sheet.stl", raw)["model"]
+        self.assertIn("open mesh", preflight(self.store, model, 1)["parts"][0]["issue"])
+        self.assertEqual(self.store.original(model, 1), raw)
+
+    def test_raised_surface_and_plate_metadata(self):
+        data = io.BytesIO()
+        write_3mf(data, [("test", self.block)])
+        with ZipFile(data, "a") as z:
+            z.writestr(
+                "Metadata/model_settings.config",
+                '<config><plate/><plate><model_instance><metadata key="object_id" value="1"/></model_instance></plate></config>',
+            )
+        model = ingest(self.store, None, "test.3mf", data.getvalue())["model"]
+        scene = self.store.scene(model, 1)
+        self.assertEqual(scene["instances"]["test"]["plate"], 2)
+        face = scene["shapes"]["test"]["mesh-1"]
+        offset = len(face[1]) // 3
+        face[1] += [x + (15 if i % 3 == 2 else 0) for i, x in enumerate(face[1])]
+        face[2] += [i + offset for i in face[2]]
+        self.store.save(
+            model,
+            1,
+            "Pair",
+            "Raised",
+            self.store.read(self.store.version(model, 1)["source"]),
+            json.dumps(scene).encode(),
+        )
+        self.assertIsNone(self.store.imported(model, 2))
+        self.assertEqual(
+            preflight(self.store, model, 2)["parts"][0]["steepAreaMm2"], 960
+        )
+        self.store.restore(model, 2, 1)
+        self.assertEqual(self.store.original(model, 3), data.getvalue())
+
+    def test_invalid_input(self):
+        data = io.BytesIO()
+        with ZipFile(data, "w") as z:
+            z.writestr("3D/3dmodel.model", "<!DOCTYPE x><model/>")
+        for name, raw in [
+            ("empty.stl", b"solid"),
+            ("bad.3mf", b"bad"),
+            ("bad.3mf", data.getvalue()),
+        ]:
+            with self.assertRaises(ValueError):
+                ingest(self.store, None, name, raw)
+        self.assertEqual(
+            self.store.db.execute("SELECT count(*) FROM versions").fetchone()[0], 0
+        )

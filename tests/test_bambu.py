@@ -109,6 +109,17 @@ class TestBambu(TestCase):
         with self.assertRaisesRegex(ValueError, "curr_bed_type"):
             bambu.verify(path, dict(self.profile, plate="Cool Plate"), machine, ["box"])
 
+        folder = self.bundled / "machine"
+        child = folder / "test.json"
+        child.write_text(
+            json.dumps(dict(json.loads(child.read_text()), inherits="base"))
+        )
+        (folder / "base.json").write_text(
+            json.dumps(dict(printable_area=["0x0", "256x0", "256x256", "0x256"]))
+        )
+        with self.assertRaisesRegex(ValueError, "printable_area"):
+            bambu.verify(path, self.profile, machine, ["box"])
+
 
 @skipUnless(
     os.environ.get("MODEL_VIEW_TEST_BAMBU") == "1", "Optional Studio round trip"

@@ -119,13 +119,17 @@ def write_3mf(out, parts):
 
 def export(store, model, edit, fmt, requested, folder, profile=None):
     require(type(edit) is int and edit > 0, "Choose a saved edit.")
-    require(fmt in ("3mf", "stl", "bambu"), "Choose a supported export format.")
+    require(
+        fmt in ("original", "3mf", "stl", "bambu"), "Choose a supported export format."
+    )
     version = store.version(model, edit)
     scene = json.loads(store.read(version["mesh"]))
     items = {k: v for k, v in scene["instances"].items() if v.get("printable", True)}
-    names = list(items) if requested is None else requested
+    original = store.original(model, edit) if fmt == "original" else None
+    names = list(items) if requested is None or original else requested
     require(
-        isinstance(names, list)
+        original
+        or isinstance(names, list)
         and names
         and all(identifier(n) and n in items for n in names)
         and len(set(names)) == len(names),
@@ -145,7 +149,10 @@ def export(store, model, edit, fmt, requested, folder, profile=None):
     stem = re.sub(r"[^A-Za-z0-9_-]+", "-", version["title"]).strip("-") or "model"
     base = f"{stem}-edit-{edit}"
     suffix = "3mf" if fmt in ("3mf", "bambu") else "zip" if len(names) > 1 else "stl"
-    if len(names) == 1:
+    if original:
+        suffix = json.loads(store.read(version["source"]))["format"]
+        base += "-original"
+    elif len(names) == 1:
         base += "-" + names[0]
     if fmt == "bambu":
         base += "-Bambu"
@@ -153,7 +160,9 @@ def export(store, model, edit, fmt, requested, folder, profile=None):
     folder.mkdir(parents=True, exist_ok=True)
     # Only expose complete files. A hard link also prevents overwriting another export.
     with tempfile.NamedTemporaryFile(dir=folder) as out:
-        if fmt == "bambu":
+        if original:
+            out.write(original)
+        elif fmt == "bambu":
             from bambu import convert
 
             profile = convert(out, parts, names, profile, write_3mf)
@@ -182,3 +191,44 @@ def export(store, model, edit, fmt, requested, folder, profile=None):
     if fmt == "bambu":
         receipt["profile"] = profile
     return receipt
+
+
+def preflight(store, model, edit, requested=None):
+    """Screen the same upright, bed-normalized geometry used by mesh export."""
+    require(type(edit) is int and edit > 0, "Choose a saved edit.")
+    scene = store.scene(model, edit)
+    items = {k: v for k, v in scene["instances"].items() if v.get("printable", True)}
+    names = list(items) if requested is None else requested
+    require(
+        isinstance(names, list)
+        and names
+        and all(identifier(k) and k in items for k in names)
+        and len(set(names)) == len(names),
+        "Choose distinct printable parts.",
+    )
+    reports = []
+    budget = 1000000
+    for name in names:
+        item = items[name]
+        faces = scene["shapes"][item["shape"]]
+        budget -= sum(len(face[2]) // 3 for face in faces.values())
+        require(budget >= 0, "Check fewer parts at once.")
+        try:
+            points, triangles = mesh(name, faces, item["yaw"])
+        except ValueError as error:
+            reports.append(dict(part=name, issue=str(error)))
+            continue
+        contact = overhang = 0.0
+        for tri in triangles:
+            a, b, c = (points[i] for i in tri)
+            x, y, z = normal(a, b, c)
+            if max(a[2], b[2], c[2]) <= 1e-6:
+                contact += abs(z) / 2
+            elif -z > math.hypot(x, y):
+                overhang += math.hypot(x, y, z) / 2
+        reports.append(dict(part=name, bedContactMm2=contact, steepAreaMm2=overhang))
+    return dict(
+        edit=edit,
+        parts=reports,
+        limits="Geometry only. Downward surfaces steeper than 45° from vertical may bridge or rest on other geometry. No slicing or support changes.",
+    )

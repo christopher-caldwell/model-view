@@ -4,7 +4,7 @@ export function setupExport(api, current) {
  const find=s=>dialog.querySelector(s)
  const list=find('#exportParts'),format=find('#exportFormat'),save=find('.primary')
  const status=find('[role=status]'),cancel=find('#cancelExport'),toggle=find('#toggleParts')
- const reveal=find('#revealExport')
+ const original=find('[value=original]'),reveal=find('#revealExport')
  let edit,inputs=[],busy=false,key,receipt
  reveal.onclick=async()=>{
   const request=key
@@ -47,10 +47,35 @@ export function setupExport(api, current) {
   refresh()
  }
  const chosen=()=>inputs.filter(i=>i.checked).map(i=>i.value)
+ const check=find('#checkParts'),results=find('#checkResults')
+ let scan=0
+ check.onclick=async()=>{
+  const id=++scan
+  check.disabled=true
+  results.textContent='Checking selected parts…'
+  try{
+   const report=await api('preflight',{v:edit,parts:chosen()})
+   if(id!==scan)return
+   results.textContent=report.parts.map(p=>{
+    if(p.issue)return p.issue
+    const warnings=[]
+    if(!p.bedContactMm2)warnings.push('No flat bed contact')
+    if(p.steepAreaMm2)warnings.push('Review supports for '+p.steepAreaMm2.toPrecision(3)+' mm² of overhang')
+    return p.part+' · '+(warnings.join('. ')||'No steep overhangs detected')
+   }).join('\n')+'\n'+report.limits
+  }catch(err){if(id===scan)results.textContent=err.message}
+  finally{if(id===scan)check.disabled=false}
+ }
  function refresh(message){
+  ++scan
+  results.textContent=''
+  check.hidden=format.value==='original'
+  check.disabled=!chosen().length||busy||loading
   const count=chosen().length
   toggle.textContent=count===inputs.length?'Clear all':'Select all'
-  toggle.hidden=inputs.length<2
+  const exact=format.value==='original'
+  toggle.hidden=inputs.length<2||exact
+  list.hidden=exact
   const bambu=format.value==='bambu',p=profile()
   settings.hidden=!bambu
   if(bambu){
@@ -58,9 +83,11 @@ export function setupExport(api, current) {
    summary.textContent=m?[m.model.replace(/^Bambu Lab /,''),m.nozzle+' mm',p.plate,p.process.split(' @')[0],p.filament.split(' @')[0]].filter(Boolean).join(' · '):'Choose printer settings'
   }
   hint.textContent=bambu?'Bambu Studio arranges the parts. Review placement and supports before slicing.':originalHint
-  save.disabled=!count||busy||loading||(bambu&&!Object.values(p).every(Boolean))
-  save.textContent=busy?'Saving…':loading?'Loading…':'Save '+(bambu?'project':format.value==='3mf'?'3MF':count>1?'STL files (.zip)':'STL')
-  status.textContent=message||(inputs.length?'':'This edit has no printable parts.')
+  if(exact)hint.textContent='Save an unchanged copy of the complete imported file, including any original settings.'
+  else if(!original.hidden)hint.textContent+=' This creates a new layout. Choose Original file to keep the imported layout and settings.'
+  save.disabled=(!count&&!exact)||busy||loading||(bambu&&!Object.values(p).every(Boolean))
+  save.textContent=busy?'Saving…':loading?'Loading…':'Save '+(exact?'original':bambu?'project':format.value==='3mf'?'3MF':count>1?'STL files (.zip)':'STL')
+  status.textContent=message||(inputs.length||exact?'':'This edit has no printable parts.')
  }
  dialog.onchange=()=>refresh()
  toggle.onclick=()=>{
@@ -74,9 +101,20 @@ export function setupExport(api, current) {
   reveal.hidden=true
   const snapshot=current()
   edit=snapshot.edit
+  original.hidden=original.disabled=!snapshot.importInfo
+  if(snapshot.importInfo)original.textContent='Original '+snapshot.importInfo.format.toUpperCase()
   find('small').textContent=snapshot.title+' · Edit '+edit
   list.replaceChildren()
-  inputs=snapshot.names.map(name=>{
+  let previousPlate
+  inputs=[...snapshot.names].sort((a,b)=>(snapshot.plates[a]||0)-(snapshot.plates[b]||0)).map(name=>{
+   const plate=snapshot.plates[name]
+   if(plate&&plate!==previousPlate){
+    const heading=document.createElement('div')
+    heading.className='plate'
+    heading.textContent='Plate '+plate
+    list.append(heading)
+    previousPlate=plate
+   }
    const label=document.createElement('label'),input=document.createElement('input')
    input.type='checkbox'
    input.value=name
@@ -102,7 +140,7 @@ export function setupExport(api, current) {
    native.disabled=native.hidden=!Object.keys(prefs.machines).length
    configure(prefs.profile)
    find('#detectPrinter').hidden=!prefs.detected.machine
-   format.value=prefs.format
+   format.value=snapshot.importInfo?'original':prefs.format
   }catch{
    if(generationAtOpen===generation)native.disabled=native.hidden=true
   }finally{

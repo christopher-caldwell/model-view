@@ -5,8 +5,10 @@ from pathlib import Path
 import subprocess
 import hashlib, sys, json, argparse, secrets, webbrowser, shlex, os
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from importing import ingest, MAX_FILE
+from urllib.parse import unquote
 import bambu
-from printing import export
+from printing import export, preflight
 from history import Store, require, surface_labels
 
 HERE = Path(__file__).resolve().parent
@@ -195,7 +197,13 @@ def serve(store, model, adapter=None, *, browser=True):
                 return self.reply({}, 403)
             try:
                 length = int(self.headers.get("Content-Length", 0))
-                limit = 160000 if self.path == "/export" else 16384
+                if self.path == "/import":
+                    require(0 < length <= MAX_FILE, "Choose a file up to 32 MiB.")
+                    filename = unquote(self.headers.get("X-Filename", ""))
+                    raw = self.rfile.read(length)
+                    require(len(raw) == length, "Incomplete upload.")
+                    return self.reply(ingest(store, model, filename, raw))
+                limit = 160000 if self.path in ("/export", "/preflight") else 16384
                 require(0 < length <= limit, "Bad request")
                 data = json.loads(self.rfile.read(length))
                 v = data.get("v")
@@ -203,10 +211,13 @@ def serve(store, model, adapter=None, *, browser=True):
                     "/scene",
                     "/history",
                     "/export",
+                    "/preflight",
                     "/printer",
                     "/reveal",
                 ):
                     return self.reply({}, 403)
+                if self.path == "/preflight":
+                    return self.reply(preflight(store, model, v, data.get("parts")))
                 if self.path == "/printer":
                     return self.reply(bambu.settings())
                 if self.path == "/export":
@@ -232,7 +243,8 @@ def serve(store, model, adapter=None, *, browser=True):
                         key = secrets.token_hex(16)
                         exports[key] = Path(result["path"])
                     try:
-                        bambu.remember(data["format"], result.get("profile"))
+                        if data["format"] != "original":
+                            bambu.remember(data["format"], result.get("profile"))
                     except OSError:
                         return self.reply(
                             dict(file=result["file"], reveal=key, preferenceError=True)
@@ -298,6 +310,9 @@ def serve(store, model, adapter=None, *, browser=True):
                     )
                 if self.path == "/scene":
                     scene = store.scene(model, v)
+                    row = store.version(model, v)
+                    if store.imported(model, v):
+                        scene["importInfo"] = json.loads(store.read(row["source"]))
                     scene["surfaceLabels"] = {
                         shape: surface_labels(scene, shape) for shape in scene["shapes"]
                     }
@@ -343,6 +358,13 @@ def main():
     parser.add_argument("--store", type=Path, default=DEFAULT)
     parser.add_argument("--model")
     sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("import").add_argument("file", type=Path)
+    check = sub.add_parser("preflight")
+    check.add_argument("version", type=int)
+    check.add_argument("--part", action="append")
+    original = sub.add_parser("original")
+    original.add_argument("version", type=int)
+    original.add_argument("--output", type=Path, required=True)
     output = sub.add_parser("export", help="Save printable parts from one edit")
     output.add_argument("version", type=int)
     output.add_argument("--format", choices=["3mf", "stl", "bambu"], required=True)
@@ -411,6 +433,21 @@ def main():
         os.execv(str(python), [str(python), str(script), *args.options])
     store = Store(args.store)
     model = args.model
+    if args.action == "import":
+        p = args.file.resolve(strict=True)
+        require(
+            not any(x == ".env" or x.startswith(".env.") for x in p.parts)
+            and p.suffix.lower() in (".stl", ".3mf")
+            and p.is_file()
+            and p.stat().st_size <= MAX_FILE,
+            "Choose an STL or 3MF up to 32 MiB.",
+        )
+        return send(ingest(store, model, p.name, p.read_bytes()))
+    if args.action == "open" and model is None:
+        from uuid import uuid4
+
+        model = store.bind(str(uuid4()))
+        print(f"Model ID {model}", file=sys.stderr)
     if args.action == "init":
         from uuid import uuid4
 
@@ -423,6 +460,22 @@ def main():
         ).fetchone(),
         "Use --model with an existing model ID",
     )
+    if args.action == "preflight":
+        return send(preflight(store, model, args.version, args.part))
+    if args.action == "original":
+        raw = store.original(model, args.version)
+        require(
+            args.output.suffix.lower()
+            == "."
+            + json.loads(store.read(store.version(model, args.version)["source"]))[
+                "format"
+            ]
+            and not args.output.name.startswith(".env."),
+            "Choose an STL or 3MF destination.",
+        )
+        with args.output.open("xb") as f:
+            f.write(raw)
+        return send(dict(path=str(args.output), sha256=hashlib.sha256(raw).hexdigest()))
     if args.action == "export":
         return send(
             export(store, model, args.version, args.format, args.part, args.output_dir)
