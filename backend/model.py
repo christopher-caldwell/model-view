@@ -51,6 +51,7 @@ def resolve_mark(store, model, key, number):
             "shape",
             "surface",
             "feature",
+            "layout",
             "localMm",
             "assemblyMm",
             "right",
@@ -124,6 +125,49 @@ def unpack_upload(raw):
         offset += size
     require(offset == len(raw), "Unexpected upload data.")
     return files
+
+
+def check_pair(store, model, v, parts):
+    require(
+        type(v) is int
+        and v > 0
+        and isinstance(parts, list)
+        and len(parts) == 2
+        and all(isinstance(p, str) for p in parts)
+        and parts[0] != parts[1],
+        "Choose two different parts.",
+    )
+    scene = store.scene(model, v)
+    require(
+        "assembly" in scene and all(p in scene["instances"] for p in parts),
+        "Choose parts in the assembled view.",
+    )
+    python = os.environ.get("MODEL_VIEW_ANALYSIS_PYTHON") or sys.executable
+    try:
+        task = subprocess.run(
+            [
+                python,
+                str(HERE / "analysis_tools.py"),
+                "--store",
+                str(store.folder),
+                "--model",
+                model,
+                "clearance",
+                "--visual",
+                "--",
+                str(v),
+                *parts,
+            ],
+            timeout=30,
+            capture_output=True,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError("The local geometry check could not finish.") from exc
+    require(
+        task.returncode == 0,
+        "Check unavailable. Verify the analysis dependencies and mesh quality.",
+    )
+    return json.loads(task.stdout)
 
 
 def serve(store, model, adapter=None, *, browser=True):
@@ -272,6 +316,8 @@ def serve(store, model, adapter=None, *, browser=True):
                     "/reveal",
                 ):
                     return self.reply({}, 403)
+                if self.path == "/check-pair":
+                    return self.reply(check_pair(store, model, v, data.get("parts")))
                 if self.path == "/preflight":
                     return self.reply(preflight(store, model, v, data.get("parts")))
                 if self.path == "/choose-mesh" and callable(chooser):
@@ -427,6 +473,18 @@ def main():
     parser.add_argument("--model")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("import").add_argument("file", type=Path, nargs="+")
+    sub.add_parser(
+        "layout", help="List local bounds and placement of each part"
+    ).add_argument("version", type=int)
+    assembly = sub.add_parser(
+        "compose", help="Set assembly placements without changing source geometry"
+    )
+    assembly.add_argument("--base", required=True, type=int)
+    mode = assembly.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--file", type=Path)
+    mode.add_argument("--reset", action="store_true")
+    assembly.add_argument("--preview", action="store_true")
+    assembly.add_argument("--note", default="Updated assembly")
     check = sub.add_parser("preflight")
     check.add_argument("version", type=int)
     check.add_argument("--part", action="append")
@@ -520,6 +578,25 @@ def main():
         ).fetchone(),
         "Use --model with an existing model ID",
     )
+    if args.action == "layout":
+        from assembly import inventory
+
+        return send(inventory(store.scene(model, args.version)))
+    if args.action == "compose":
+        from assembly import compose
+
+        changes = None
+        if not args.reset:
+            path = args.file.resolve(strict=True)
+            require(
+                path.is_file()
+                and path.stat().st_size <= 2**20
+                and not any(x == ".env" or x.startswith(".env.") for x in path.parts),
+                "Invalid placement file",
+            )
+            changes = json.loads(path.read_text())
+            require(isinstance(changes, dict), "Expected an object keyed by part ID.")
+        return send(compose(store, model, args.base, changes, args.note, args.preview))
     if args.action == "preflight":
         return send(preflight(store, model, args.version, args.part))
     if args.action == "original":

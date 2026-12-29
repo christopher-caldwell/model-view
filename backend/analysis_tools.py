@@ -32,9 +32,11 @@ def load(store, model, source):
 
 
 def pose(scene, part, t=0):
-    inst = scene["instances"][part]
-    rotation = Rotation.from_euler("z", inst["yaw"], degrees=True).as_matrix()
-    origin = np.asarray(inst["origin"], float)
+    from assembly import placement, rotation as matrix
+
+    inst = placement(scene, part)
+    rotation = np.array(matrix(inst["rotationDeg"]))
+    origin = np.asarray(inst["originMm"], float)
     drive = scene.get("motion", {}).get(part)
     if t and drive:
         axis = np.array(drive["axis"])
@@ -188,7 +190,7 @@ def geometry(scene, part):
     return model, solid, speed
 
 
-def clearance(scene, a, b, seconds=0, samples=1):
+def clearance(scene, a, b, seconds=0, samples=1, *, visual=False):
     import fcl
 
     require(a != b, "Select two distinct instances")
@@ -200,6 +202,7 @@ def clearance(scene, a, b, seconds=0, samples=1):
         (seconds == 0 and samples == 1) or (seconds > 0 and samples >= 2),
         "Specify both duration and sample count",
     )
+    require(not visual or not seconds, "Visual checks require a static pose.")
     left, right = geometry(scene, a), geometry(scene, b)
     solids = left[1] is not None and right[1] is not None
     require(not seconds or left[2] + right[2] > 0, "No moving part in pair")
@@ -210,15 +213,35 @@ def clearance(scene, a, b, seconds=0, samples=1):
             fcl.CollisionObject(g[0], fcl.Transform(m[:, :3].copy(), m[:, 3].copy()))
             for g, m in zip((left, right), transforms, strict=False)
         ]
-        gap = fcl.distance(*objects, fcl.DistanceRequest(), fcl.DistanceResult())
+        detail = fcl.DistanceResult()
+        gap = fcl.distance(
+            *objects, fcl.DistanceRequest(enable_nearest_points=visual), detail
+        )
         require(math.isfinite(gap), "Distance calculation failed")
         row = dict(timeSec=float(t), surfaceGapMm=max(0.0, float(gap)))
+        if visual and gap > 0:
+            points = np.asarray(detail.nearest_points)
+            if (
+                points.shape == (2, 3)
+                and np.isfinite(points).all()
+                and math.isclose(
+                    np.linalg.norm(points[0] - points[1]), gap, abs_tol=1e-5
+                )
+            ):
+                row["nearestMm"] = points.tolist()
         if solids:
             x, y = [
                 g[1].transform(m)
                 for g, m in zip((left, right), transforms, strict=False)
             ]
-            volume = (x ^ y).volume()
+            intersection = x ^ y
+            volume = intersection.volume()
+            if visual and volume > 1e-8 and intersection.num_tri() <= 30000:
+                mesh = intersection.to_mesh64()
+                row["intersection"] = dict(
+                    points=mesh.vert_properties[:, :3].flatten().tolist(),
+                    indices=mesh.tri_verts.flatten().tolist(),
+                )
             require(math.isfinite(volume) and volume >= -1e-8, "Invalid intersection")
             row["overlapMm3"] = max(0.0, volume)
         rows.append(row)
@@ -266,6 +289,7 @@ def main():
     c.add_argument("scene")
     c.add_argument("first")
     c.add_argument("second")
+    c.add_argument("--visual", action="store_true")
     c.add_argument("--seconds", type=float, default=0)
     c.add_argument("--samples", type=int, default=1)
     f = sub.add_parser("stress")
@@ -285,7 +309,9 @@ def main():
 
         result = solve(scene, a.part, read(a.spec))
     elif a.action == "clearance":
-        result = clearance(scene, a.first, a.second, a.seconds, a.samples)
+        result = clearance(
+            scene, a.first, a.second, a.seconds, a.samples, visual=a.visual
+        )
     elif a.action == "verify":
         candidate = load(store, a.model, a.candidate)
         result = verify(scene, candidate, read(a.rules))

@@ -148,10 +148,13 @@ def triangles(path):
     scene = json.loads(path.read_text())
     validate(scene)
     result = []
-    for inst in scene["instances"].values():
-        rot = cv.Rodrigues(np.array([0.0, 0.0, np.deg2rad(inst["yaw"])]))[0]
+    from assembly import placement, rotation
+
+    for name, inst in scene["instances"].items():
+        pose = placement(scene, name)
+        rot = np.array(rotation(pose["rotationDeg"]))
         for _, vertices, indices in scene["shapes"][inst["shape"]].values():
-            v = np.asarray(vertices).reshape(-1, 3) @ rot.T + inst["origin"]
+            v = np.asarray(vertices).reshape(-1, 3) @ rot.T + pose["originMm"]
             result.append(v[np.asarray(indices).reshape(-1, 3)])
     return np.concatenate(result)
 

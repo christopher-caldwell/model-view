@@ -47,8 +47,53 @@ function anchor(pick){
  return new T.Vector3().fromArray(pick.localMm).applyMatrix4(root.matrixWorld)
 }
 let printable=[],importInfo,plates
+let sourceParts,placements,motion,layout='source',preferredLayout='assembly'
+const layouts=$('#layouts')
+function applyPose(id,root){
+ const instance=sourceParts[id]
+ const pose=layout==='assembly'?placements[id]:null
+ root.position.fromArray(pose?.originMm||instance.origin)
+ const [x,y,z]=pose?.rotationDeg||[0,0,instance.yaw]
+ root.rotation.set(x*Math.PI/180,y*Math.PI/180,z*Math.PI/180,'ZYX')
+ root.updateMatrixWorld(true)
+ root.userData.rest=root.matrix.clone()
+ if(motion?.[id]&&(!placements||layout==='assembly'))drives.push(rotor(root,motion[id]))
+}
+function layoutControls(){
+ layouts.hidden=!placements
+ $('#assembled').setAttribute('aria-pressed',String(layout==='assembly'))
+ $('#sourceLayout').setAttribute('aria-pressed',String(layout==='source'))
+ play.hidden=!drives.length
+}
+function switchLayout(next){
+ if(!placements||layout===next||pending||changing||saving||dragging)return
+ preferredLayout=layout=next
+ pause();elapsed=0;drives=[];hover=null
+ for(const [id,root] of parts)applyPose(id,root)
+ layoutControls()
+ const bounds=new T.Box3().setFromObject(assembly)
+ const previous=center.clone(),oldSpan=span
+ bounds.getCenter(center)
+ span=Math.max(.01,bounds.getSize(new T.Vector3()).length()*.65)
+ // Transfer the user's viewing direction, relative pan and zoom to the other layout.
+ for(const point of [cam.position,orbit.target])point.sub(previous).multiplyScalar(span/oldSpan).add(center)
+ cam.near=span*.001;cam.far=span*12
+ for(const pick of selected){
+  const rest=parts.get(pick.ref.split('/')[2]).userData.rest
+  pick.layout=layout
+  for(const hit of [pick,origins.get(pick)].filter(Boolean)){
+   hit.assemblyMm=round(new T.Vector3().fromArray(hit.localMm).applyMatrix4(rest))
+  }
+ }
+ orbit.update();resize();update(null,true)
+}
+$('#assembled').onclick=()=>switchLayout('assembly')
+$('#sourceLayout').onclick=()=>switchLayout('source')
 setupExport(api,()=>({edit:viewed,title:rows.find(x=>x.v===viewed).title,names:printable,importInfo,plates}))
 function display(model,v,keepView){
+ const hadAssembly=!!placements
+ sourceParts=model.instances;placements=model.assembly;motion=model.motion
+ layout=placements?preferredLayout:'source'
  importInfo=model.importInfo
  plates=Object.fromEntries(Object.entries(model.instances).map(([k,v])=>[k,v.plate]))
  printable=Object.keys(model.instances).filter(id=>model.instances[id].printable!==false)
@@ -66,14 +111,10 @@ function display(model,v,keepView){
  for(const pair of geometries.values())pair.forEach(g=>g.dispose())
  faces.length=0;geometries.clear();assembly.clear()
  prefix=modelId+'/'+v+'/'
- for(const [p,{shape,origin,yaw}] of Object.entries(model.instances)){
+ for(const [p,{shape}] of Object.entries(model.instances)){
  const root=new T.Group()
  parts.set(p,root)
- root.position.fromArray(origin)
- root.rotation.z=yaw*Math.PI/180
- root.updateMatrix()
- root.userData.rest=root.matrix.clone()
- if(model.motion?.[p])drives.push(rotor(root,model.motion[p]))
+ applyPose(p,root)
  assembly.add(root)
  const color=colors.get(p)
  for(const [f,[type,vertices,index]] of Object.entries(model.shapes[shape])){
@@ -93,12 +134,15 @@ function display(model,v,keepView){
   mesh.add(new T.LineSegments(edges,new T.LineBasicMaterial({color:0x152d42,transparent:true,opacity:.29})))
  }
 }
- syncVisibility()
+ layoutControls();syncVisibility()
  const bounds=new T.Box3().setFromObject(assembly)
  const old=center.clone()
  bounds.getCenter(center)
  span=Math.max(.01,bounds.getSize(new T.Vector3()).length()*.65)
  if(keepView)span=previous
+ else if(wasOpen&&(placements||hadAssembly)){
+  for(const point of [cam.position,orbit.target])point.sub(old).multiplyScalar(span/previous).add(center)
+ }
  else if(!wasOpen||span>previous*3||span<previous/3){
   cam.position.copy(center).addScaledVector(new T.Vector3(89,-165,162).normalize(),span*3)
   orbit.target.copy(center);cam.zoom=1
@@ -127,7 +171,7 @@ function positionEditor(){
  const left=x+w+32<innerWidth?x+22:x-w-32>0?x-w-22:x-w/2
  pin.style.left=x+'px';pin.style.top=y+'px'
  editor.style.left=Math.max(10,Math.min(left,innerWidth-w-10))+'px'
- editor.style.top=Math.max(10,Math.min(top,innerHeight-h-10))+'px'
+ editor.style.top=Math.max(!layouts.hidden&&innerHeight>h+115?104:10,Math.min(top,innerHeight-h-10))+'px'
 }
 // The visibility controls affect only this view, never the saved scene or attachment scope.
 function syncVisibility(){
@@ -290,13 +334,16 @@ function hit(e){
  const d=h.object.userData
  const local=h.object.worldToLocal(h.point.clone())
  // Keep the precise hit for narrowing the selection in the dropdown.
- return {ref:ref(d,'part'),scope:'part',surface:d.f,shape:d.shape,localMm:round(local),
+ return {...(placements?{layout}:{}),ref:ref(d,'part'),scope:'part',surface:d.f,shape:d.shape,localMm:round(local),
   assemblyMm:round(local.clone().applyMatrix4(h.object.parent.userData.rest)),right:round(new T.Vector3().setFromMatrixColumn(cam.matrixWorld,0)),
   towardViewer:round(new T.Vector3().setFromMatrixColumn(cam.matrixWorld,2))}
 }
 const dot=new T.SphereGeometry(1,16,12), ink=new T.MeshBasicMaterial({color:0xfff4ce})
 function partName(pick){
- const part=pick.ref.split('/')[2].replace(/[_.-]+/g,' ').trim()||pick.shape
+ const id=pick.ref.split('/')[2]
+ const original=importInfo?.sources?.find(s=>Object.hasOwn(s.instances,id))?.instances[id]
+ const unique=original&&importInfo.sources.filter(s=>Object.values(s.instances).includes(original)).length===1
+ const part=(unique?original:id).replace(/[_.-]+/g,' ').trim()||pick.shape
  return part[0].toUpperCase()+part.slice(1)
 }
 // Keep the clicked point separate from the current dropdown target.
@@ -384,6 +431,68 @@ function updateScope(pick){
  $('#count').textContent=selected.length+' points'
  select.onchange=()=>{if(!saving&&select.selectedIndex>=0)setScope(pick,options[select.selectedIndex])}
 }
+const evidence=new T.Group()
+scene.add(evidence)
+const checkPair=$('#checkPair'),pairResult=$('#pairResult')
+let checkSequence=0
+function resetPair(){
+ ++checkSequence
+ for(const obj of evidence.children){obj.geometry.dispose();obj.material.dispose()}
+ evidence.clear()
+ checkPair.hidden=!placements||layout!=='assembly'||selectedParts().size!==2||
+   selected.some(p=>p.scope==='assembly')
+ checkPair.textContent=elapsed>0?'Check at rest':'Check fit'
+ checkPair.disabled=false
+ pairResult.hidden=true
+ pairResult.textContent=''
+}
+function highlightPair(row){
+ if(row.intersection){
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(row.intersection.points,3))
+  g.setIndex(row.intersection.indices)
+  const region=new T.Mesh(g,new T.MeshBasicMaterial({color:0xe11d48,side:T.DoubleSide,depthTest:false,transparent:true,opacity:.8}))
+  region.renderOrder=10
+  evidence.add(region)
+ }else if(row.nearestMm){
+  const points=row.nearestMm.map(p=>new T.Vector3().fromArray(p))
+  const g=new T.BufferGeometry().setFromPoints(points)
+  const line=new T.Line(g,new T.LineBasicMaterial({color:0x0f172a,depthTest:false,transparent:true}))
+  line.renderOrder=10
+  evidence.add(line)
+  const ends=new T.Points(g.clone(),new T.PointsMaterial({size:7,color:0xf59e0b,sizeAttenuation:false,depthTest:false,transparent:true}))
+  ends.renderOrder=11
+  evidence.add(ends)
+ }
+}
+checkPair.onclick=async()=>{
+ if(checkPair.hidden||checkPair.disabled)return
+ if(elapsed>0){
+  pause();elapsed=0
+  drives.forEach(move=>move(0))
+  markers.children.forEach((m,i)=>m.position.copy(anchor(selected[i])))
+ }
+ resetPair()
+ const id=checkSequence,ids=[...selectedParts()]
+ checkPair.disabled=true
+ pairResult.hidden=false
+ pairResult.textContent='Checking both parts at rest…'
+ positionEditor();render()
+ try{
+  const result=await api('check-pair',{v:viewed,parts:ids})
+  if(id!==checkSequence)return
+  const row=result.closestSample
+  const fmt=n=>Number(n.toPrecision(4))
+  const label=result.interference==='overlap'?'Overlap · '+fmt(row.overlapMm3)+' mm³':
+   row.overlapMm3===undefined?'Solid overlap unknown':'No volume overlap detected'
+  const gap='Surface gap · '+fmt(row.surfaceGapMm)+' mm'
+  const names=ids.map(id=>partName(selected.find(p=>p.ref.split('/')[2]===id)))
+  pairResult.textContent=[names.join(' + '),'Whole parts at rest · mesh estimate',label,gap,
+   row.intersection?'Red shows the intersecting volume.':row.nearestMm?'Amber marks the nearest points.':''].filter(Boolean).join('\n')
+  highlightPair(row)
+ }catch(err){if(id===checkSequence)pairResult.textContent=err.message}
+ finally{if(id===checkSequence){checkPair.disabled=false;render()}}
+}
 function measurements(){
  const panel=$('#dimensions')
  if(!selected.length)panel.hidden=true
@@ -400,7 +509,7 @@ function measurements(){
   for(let i=0;i<index.count;i++)bounds.expandByPoint(point.fromBufferAttribute(position,index.getX(i)).applyMatrix4(mesh.parent.userData.rest))
  }
  const size=bounds.getSize(point).toArray().map(n=>n.toFixed(2))
- const lines=['Rest pose · approximate mm','X '+size[0]+'   Y '+size[1]+'   Z '+size[2]]
+ const lines=[(placements?(layout==='assembly'?'Assembly':'Source layout'):'Rest pose')+' · approximate mm','X '+size[0]+'   Y '+size[1]+'   Z '+size[2]]
  if(selected.length>=2){
   const [a,b]=selected.slice(-2).map(p=>new T.Vector3().fromArray(p.assemblyMm))
   lines.push('Last two points · '+a.distanceTo(b).toFixed(2)+' mm')
@@ -412,6 +521,7 @@ $('#measure').onclick=()=>{
  measurements();positionEditor()
 }
 function update(message,scopeChanged=false){
+ resetPair()
  hover=null
  markers.clear()
  for(const pick of selected){
@@ -587,11 +697,11 @@ async function poll(force=false){
   if(viewed&&viewed===next.head&&!changed&&state.motionStamp!==next.motionStamp){
    const scene=await api('scene',{v:viewed})
    if(seq!==sequence||changing)return
-   pause();elapsed=0;drives=[]
+   pause();elapsed=0;drives=[];motion=scene.motion
    for(const [id,root] of parts){
     root.userData.rest.decompose(root.position,root.quaternion,root.scale)
     root.updateMatrixWorld(true)
-    if(scene.motion?.[id])drives.push(rotor(root,scene.motion[id]))
+    if(motion?.[id]&&(!placements||layout==='assembly'))drives.push(rotor(root,motion[id]))
    }
    play.hidden=!drives.length
    markers.children.forEach((m,i)=>m.position.copy(anchor(selected[i])))

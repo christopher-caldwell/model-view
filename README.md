@@ -14,6 +14,10 @@ A batch creates one unpublished edit. A failed file rejects the whole batch. The
 
 For a new export, **Check geometry & overhangs** optionally screens the selected parts for mesh errors, flat bed contact and steep downward surfaces. It does not slice, change supports or save an edit.
 
+## Review an assembly
+
+Ask the agent to position identified parts, or use the [assembly commands](docs/assembly.md). The viewer then offers **Assembly** and **Source layout**. The source geometry and exported orientations stay unchanged. In Smaller Talk, Shift-click two parts in Assembly and choose **Check fit** to inspect the static mesh gap or overlap. The optional analysis runtime is required for this check.
+
 ## Try it
 
 Run these commands from the repository root in a POSIX shell. The example needs Python 3.12 or 3.13, Node.js 22 or newer, npm and a WebGL browser. It uses a plain Python box so you can try the whole data path without installing CAD libraries.

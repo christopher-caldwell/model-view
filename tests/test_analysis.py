@@ -53,6 +53,23 @@ class Checks(unittest.TestCase):
         i = np.array([[j, j + 1, (j + 2) % 64] for j in range(0, 64, 2)])
         self.assertAlmostEqual(diameter(v, i), 6)
 
+    def test_assembly_pose_and_overlap(self):
+        from assembly import resolve
+
+        scene = block()
+        scene["assembly"] = resolve(
+            scene, {"b": dict(originMm=[21, 5, 0], rotationDeg=[90, 0, 0])}
+        )
+        self.assertAlmostEqual(measure(scene, "b")["yMm"], 5)
+        self.assertAlmostEqual(measure(scene, "b")["zMm"], 4)
+        result = clearance(scene, "a", "b", visual=True)["closestSample"]
+        self.assertAlmostEqual(result["surfaceGapMm"], 1)
+        self.assertEqual(len(result["nearestMm"]), 2)
+        scene["assembly"]["b"]["originMm"][0] = 19
+        result = clearance(scene, "a", "b", visual=True)["closestSample"]
+        self.assertAlmostEqual(result["overlapMm3"], 16)
+        self.assertGreater(len(result["intersection"]["indices"]), 0)
+
     def test_clearance(self):
         s = block()
         self.assertAlmostEqual(

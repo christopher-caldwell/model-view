@@ -54,7 +54,7 @@ def validate_motion(motion, instances):
 def validate(scene):
     require(
         isinstance(scene, dict)
-        and (set(scene) - {"motion"})
+        and (set(scene) - {"motion", "assembly"})
         in ({"instances", "shapes"}, {"instances", "shapes", "features"}),
         "Expected instances and shapes",
     )
@@ -140,6 +140,10 @@ def validate(scene):
                     "Parent must include child surfaces",
                 )
                 parent = node.get("parent")
+    if "assembly" in scene:
+        from assembly import validate_assembly
+
+        validate_assembly(scene["assembly"], instances)
     if "motion" in scene:
         validate_motion(scene["motion"], instances)
     total = 0
@@ -175,6 +179,7 @@ class Store:
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS bindings(chat TEXT PRIMARY KEY, model TEXT UNIQUE NOT NULL);
         CREATE TABLE IF NOT EXISTS objects(hash TEXT PRIMARY KEY, bytes BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS placements(model TEXT, edit INTEGER, poses TEXT NOT NULL, PRIMARY KEY(model,edit));
         CREATE TABLE IF NOT EXISTS imports(model TEXT, source TEXT, original TEXT, PRIMARY KEY(model, source));
         CREATE TABLE IF NOT EXISTS versions(model TEXT, v INTEGER, title TEXT, note TEXT,
         created TEXT DEFAULT CURRENT_TIMESTAMP, source TEXT, mesh TEXT, restored INTEGER,
@@ -318,7 +323,17 @@ class Store:
             return target
 
     def save(
-        self, model, base, title, note, source, mesh, restored=None, *, original=None
+        self,
+        model,
+        base,
+        title,
+        note,
+        source,
+        mesh,
+        restored=None,
+        *,
+        original=None,
+        assembly=...,
     ):
         require(
             0 < len(source) <= 2**20 and 0 < len(mesh) <= 32 * 2**20,
@@ -333,6 +348,27 @@ class Store:
         )
         scene = json.loads(mesh)
         validate(scene)
+        if "assembly" in scene:
+            require(assembly is ..., "Duplicate assembly.")
+            assembly = scene.pop("assembly")
+            mesh = json.dumps(scene, separators=(",", ":")).encode()
+        elif assembly is ...:
+            # Ordinary geometry saves retain placements for stable instance IDs.
+            # A reset or restore explicitly supplies None to remove them.
+            assembly = self.placements(model, base) if base else None
+            if assembly is not None:
+                old = json.loads(self.read(self.version(model, base)["mesh"]))[
+                    "instances"
+                ]
+                require(
+                    {k: i["shape"] for k, i in old.items()}
+                    == {k: i["shape"] for k, i in scene["instances"].items()},
+                    "Instance identities changed. Supply a complete assembly map or explicitly reset the layout.",
+                )
+        if assembly is not None:
+            from assembly import validate_assembly
+
+            validate_assembly(assembly, scene["instances"])
         if not restored:
             require(
                 set(scene.get("features", {})) == set(scene["shapes"]),
@@ -348,6 +384,7 @@ class Store:
             if (
                 current
                 and not restored
+                and self.placements(model, base) == assembly
                 and (current["source"], current["mesh"])
                 == (objects[0][0], objects[1][0])
             ):
@@ -366,6 +403,11 @@ class Store:
                 "INSERT INTO versions(model,v,title,note,source,mesh,restored) VALUES(?,?,?,?,?,?,?)",
                 (model, head + 1, title, note, objects[0][0], objects[1][0], restored),
             )
+            if assembly is not None:
+                self.db.execute(
+                    "INSERT INTO placements VALUES(?,?,?)",
+                    (model, head + 1, json.dumps(assembly)),
+                )
             self.db.execute(
                 "INSERT INTO ancestry VALUES(?,?,?)", (model, head + 1, base)
             )
@@ -373,6 +415,17 @@ class Store:
                 "INSERT OR REPLACE INTO cursors VALUES(?,?,'[]')", (model, head + 1)
             )
         return head + 1
+
+    def placements(self, model, v):
+        # A read-only analysis worker can open an older store before migration.
+        if not self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='placements'"
+        ).fetchone():
+            return None
+        row = self.db.execute(
+            "SELECT poses FROM placements WHERE model=? AND edit=?", (model, v)
+        ).fetchone()
+        return json.loads(row[0]) if row else None
 
     def imported(self, model, v):
         version = self.version(model, v)
@@ -398,6 +451,7 @@ class Store:
             self.read(row["source"]),
             self.read(row["mesh"]),
             v,
+            assembly=self.placements(model, v),
         )
 
     def motion_path(self, model, v):
@@ -417,6 +471,9 @@ class Store:
     def scene(self, model, v):
         row = self.version(model, v)
         scene = json.loads(self.read(row["mesh"]))
+        poses = self.placements(model, v)
+        if poses is not None:
+            scene["assembly"] = poses
         if "features" in scene:
             # Derive IDs from immutable source geometry, never playback overrides.
             from sections import enrich
@@ -443,7 +500,7 @@ class Store:
         picks = [dict(p) for p in picks]
         for pick in picks:
             require(
-                set(pick) - {"scope", "feature", "surface"}
+                set(pick) - {"scope", "feature", "surface", "layout"}
                 == {"ref", "shape", "localMm", "assemblyMm", "right", "towardViewer"},
                 "Unexpected fields",
             )
@@ -503,18 +560,19 @@ class Store:
                 ),
                 "Invalid pick",
             )
-            x, y, z = pick["localMm"]
-            t = math.radians(item["yaw"])
-            pos = (
-                x * math.cos(t) - y * math.sin(t),
-                x * math.sin(t) + y * math.cos(t),
-                z,
-            )
+            from assembly import placement, transform
+
+            layout = pick.get("layout", "assembly")
+            require(layout in ("source", "assembly"), "Unknown layout.")
+            pos = transform(placement(scene, p, layout), pick["localMm"])
             require(
-                all(
-                    abs(a + b - c) < 0.002
-                    for a, b, c in zip(item["origin"], pos, pick["assemblyMm"])
-                ),
+                all(abs(a - b) < 0.002 for a, b in zip(pos, pick["assemblyMm"])),
                 "Invalid transform",
             )
+            if "assembly" in scene:
+                pick["layout"] = layout
+                pick["sourceMm"] = transform(
+                    placement(scene, p, "source"), pick["localMm"]
+                )
+                pick["assembledMm"] = transform(placement(scene, p), pick["localMm"])
         return dict(model=model, version=v, edit=v, mesh=row["mesh"], picks=picks)

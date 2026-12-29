@@ -40,3 +40,7 @@ The first command runs the standard-library history and surface tests and the Ja
 ## Bambu Studio round trip
 
 On a Mac with Bambu Studio and compatible saved presets, run `MODEL_VIEW_TEST_BAMBU=1 PYTHONPATH=backend python3 -m unittest tests.test_bambu`. This creates two boxes in a temporary directory, exports a project and asks Studio to reopen and save it with no profile overrides. The test compares object names, plate assignments and preset IDs. It never slices or sends a job.
+
+## Assembly regression
+
+Run `CAD="$PWD/.venv-cad/bin/python" MODEL_VIEW_ANALYSIS_PYTHON="$PWD/.venv-analysis/bin/python" npm run test:assembly`. The test generates three STL fixtures in `output/tests/assembly`, imports them in a disposable panel, matches the axle and roller to the bracket, tests both layouts, and deliberately moves the axle 1 mm to produce a visible overlap. It checks the annotation coordinates, live updates, history and playback. No user model or provider is needed.

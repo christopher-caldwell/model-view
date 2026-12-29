@@ -86,7 +86,7 @@ section form button{width:auto}
 #versions{margin-left:auto;pointer-events:auto}#historyActions{box-shadow:0 2px 8px #2342}
 #tools{margin:7px 0 -3px;gap:4px;flex-wrap:wrap}
 #tools #visibility{gap:4px}
-#dimensions{font-size:12px;line-height:1.5;color:#355368;padding-top:10px;white-space:pre-line}
+#pairResult,#dimensions{font-size:12px;line-height:1.5;color:#355368;padding-top:10px;white-space:pre-line}
 #tools button{font-size:12px;padding:4px 8px}
 #showAll{pointer-events:auto;box-shadow:0 2px 8px #16324412;font-size:13px}
 #showAll span{margin-right:10px}
@@ -118,11 +118,19 @@ section form button{width:auto}
 main.dragging{outline:2px dashed #0c736c;border-radius:18px}
 #status{max-width:320px;overflow-wrap:anywhere;line-height:1.5}
 #exportParts .plate{font-weight:600;color:#506878;font-size:12px;margin-top:8px}
+#layouts{position:absolute;top:60px;left:50%;transform:translateX(-50%);display:flex;gap:2px;padding:3px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 2px 6px #16324410}
+#layouts button{font-size:12px;padding:3px 10px}
+header{z-index:3}
+header:has(section:not([hidden]))+#layouts{visibility:hidden}
 </style>
 <header><div><b>Model View</b><small>Local workspace</small></div>
 <button hidden id="versions" aria-expanded="false">Versions</button>
 <nav hidden><button hidden class="icon" id="play" title="Play motion" aria-label="Play motion">▶</button><button class="icon" id="center" title="Center model" aria-label="Center model"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" style="vertical-align:middle"><circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg></button><button class="icon" id="undo" title="Undo edit" aria-label="Undo edit">↶</button><button class="icon" id="redo" title="Redo edit" aria-label="Redo edit">↷</button><button class="icon" id="export" aria-label="Export parts" title="Export parts"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></button></nav>
 <section hidden aria-label="Version history"></section></header>
+<div id="layouts" role="group" aria-label="Model layout" hidden>
+<button id="assembled" aria-pressed="true">Assembly</button>
+<button id="sourceLayout" aria-pressed="false">Source layout</button>
+</div>
 <main hidden><h2>Start a model in this chat</h2><p>Attach the model context, then describe what you want. Or import one or more files without sending a message.</p><button class="primary" id="start">Add model to draft</button><button id="importFile">Import STL or 3MF</button><input hidden type="file" id="meshFile" multiple accept=".stl,.3mf"><small id="status"></small></main>
 <div id="marks"></div><footer><div id="review" hidden><span></span><button class="icon" aria-label="Close annotation">×</button></div><button hidden id="showAll"><span></span>Show all</button><div id="message" role="status"></div>
 <div id="historyActions" hidden><span></span><button id="latest">Show latest</button><button id="restore" class="primary">Restore</button></div>
@@ -130,7 +138,8 @@ main.dragging{outline:2px dashed #0c736c;border-radius:18px}
 <div id="pin" hidden></div>
 <aside hidden role="dialog" aria-labelledby="target">
 <div class="row"><strong id="target"></strong><small id="count" hidden></small><label id="picker"><span id="sectionName"></span><select id="scopes" aria-label="Selected section"></select></label></div>
-<div class="row" id="tools"><div class="row" id="visibility" hidden><button id="hidePart">Hide part</button><button id="isolate">Isolate part</button></div><button id="measure" aria-expanded="false" aria-controls="dimensions">Measure</button></div>
+<div class="row" id="tools"><div class="row" id="visibility" hidden><button id="hidePart">Hide part</button><button id="isolate">Isolate part</button></div><button id="checkPair" hidden>Check fit</button><button id="measure" aria-expanded="false" aria-controls="dimensions">Measure</button></div>
+<div id="pairResult" hidden role="status"></div>
 <div id="dimensions" role="status" hidden></div>
 <textarea rows="2" id="comment" aria-label="Annotation" placeholder="What should change here?" maxlength="1200"></textarea>
 <div class="row"><button id="clear">Cancel</button><button id="copy" class="primary">Add note</button></div>

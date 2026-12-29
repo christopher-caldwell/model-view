@@ -15,6 +15,8 @@ python3 backend/model.py --store STORE --model MODEL history
 | Command after the prefix | Result |
 | --- | --- |
 | `history` | Current edit in `head`, previous edits and published milestones |
+| `layout N` | Compact pose inventory and bounds |
+| `compose --base N --file poses.json [--preview]` | [Resolve rigid placements](assembly.md) without modifying part geometry |
 | `source N` | Stored model source as text |
 | `scene N` | Scene JSON for edit N, including applicable playback and inferred sections |
 | `save --base N --source design.py --scene scene.json --title "Bracket" --note "Raise lip"` | Save source and scene together against the current head |

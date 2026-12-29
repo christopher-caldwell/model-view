@@ -8,6 +8,12 @@ When asked to import an existing STL or 3MF into an empty design, run `import "p
 
 Imported edits have a JSON manifest as their source. Use `original N --output copy.3mf` (use `copy.zip` for multiple files) only when an exact copy is requested. For requested checks use `preflight N [--part ID]`. It estimates steep downward area and bed contact in export orientation. It cannot resolve bridges, material behavior or support requirements. Report uncertainty and leave settings unchanged.
 
+## Assembly requests
+
+Only assemble on request. Run `layout N` to inspect instance IDs and bounds. Use [the placement guide](assembly.md) for absolute XYZ rotations and local anchor matches. Run `compose --base N --file poses.json --preview`, verify the intended parts and placements, then omit `--preview` to save one reversible edit. Check the returned layout. Do not rebuild the meshes, change the manufacturing layout or publish. Ask about ambiguous orientations or missing mating information. Matches resolve once and do not constrain future edits.
+
+On composed models `localMm` stays on the same part. `sourceMm` and `assembledMm` are explicit rest positions. Legacy `assemblyMm` is in the indicated view. Do not treat source spacing as a fit measurement. Recheck anchor relationships after geometry edits.
+
 ## Selection and verification workflow
 
 Keep work scoped to the request. Run photo matching, motion studies, clearance studies, measurement reports and structural analysis when requested. Never infer an extra deliverable from an attachment. Analysis is read-only. Do not move the camera, add motion, revise geometry or publish as a side effect of analysis.
