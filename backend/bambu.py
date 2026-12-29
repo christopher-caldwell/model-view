@@ -254,3 +254,36 @@ def convert(out, parts, names, profile, writer):
         with result.open("rb") as f:
             shutil.copyfileobj(f, out)
     return profile
+
+
+def slice_check(store, model, edit, requested=None, profile=None):
+    """Slice only a fresh native export. Never open supplied projects or transmit G-code."""
+    from printing import export
+
+    with tempfile.TemporaryDirectory(prefix="mv-slice-") as tmp:
+        saved = export(store, model, edit, "bambu", requested, tmp, profile)
+        out = Path(tmp) / "sliced.3mf"
+        try:
+            subprocess.run([str(STUDIO), "--slice", "0", "--outputdir", tmp,
+                            "--export-3mf", out.name, saved["file"]], cwd=tmp,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=120, check=True)
+            with ZipFile(out) as z:
+                info = ElementTree.fromstring(z.read("Metadata/slice_info.config"))
+                plates, names = [], []
+                for plate in info.findall("plate"):
+                    values = {e.attrib["key"]: e.attrib["value"] for e in plate.findall("metadata")}
+                    index = int(values["index"])
+                    require(values["outside"] == "false" and
+                            z.getinfo(f"Metadata/plate_{index}.gcode").file_size > 0,
+                            "Missing toolpath or part outside build area.")
+                    for item in plate.findall("object"):
+                        require(item.get("skipped") == "false", "Slicer skipped a part.")
+                        names.append(item.attrib["name"])
+                    plates.append(dict(plate=index, seconds=int(values["prediction"]),
+                                       grams=float(values["weight"]), supports=values["support_used"] == "true"))
+                require(plates and Counter(names) == Counter(saved["parts"]), "Sliced part list changed.")
+                return dict(plates=plates, edit=edit, parts=names,
+                            limits="Temporary slice estimates. Supports reflect the chosen preset.")
+        except (OSError, KeyError, BadZipFile, ElementTree.ParseError, subprocess.SubprocessError) as err:
+            raise ValueError("Studio could not verify this slice. Check the project in Studio.") from err

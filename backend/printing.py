@@ -218,15 +218,31 @@ def preflight(store, model, edit, requested=None):
         except ValueError as error:
             reports.append(dict(part=name, issue=str(error)))
             continue
-        contact = overhang = 0.0
+        # Compare the six bed-facing directions without changing the export.
+        sides = [(axis, sign) for axis in range(3) for sign in (-1, 1)]
+        high = [max(p[axis] for p in points) for axis in range(3)]
+        score = {side: [0., 0.] for side in sides}
         for tri in triangles:
             a, b, c = (points[i] for i in tri)
             x, y, z = normal(a, b, c)
-            if max(a[2], b[2], c[2]) <= 1e-6:
-                contact += abs(z) / 2
-            elif -z > math.hypot(x, y):
-                overhang += math.hypot(x, y, z) / 2
-        reports.append(dict(part=name, bedContactMm2=contact, steepAreaMm2=overhang))
+            normal_xyz = (x, y, z)
+            area = math.hypot(x, y, z) / 2
+            for axis, sign in sides:
+                bed = high[axis] if sign == 1 else 0
+                stats = score[axis, sign]
+                if max(abs(p[axis]-bed) for p in (a,b,c)) <= 1e-6:
+                    stats[1] += abs(normal_xyz[axis]) / 2
+                elif sign * normal_xyz[axis] > math.sqrt(2) * area + 1e-10:
+                    stats[0] += area
+        steep, contact = score[2, -1]
+        report = dict(part=name, bedContactMm2=contact, steepAreaMm2=steep)
+        candidates = [(area, -flat, axis, sign) for (axis, sign), (area, flat) in score.items()
+                      if flat > 0 and area < steep - 1e-6]
+        if candidates:
+            area, _, axis, sign = min(candidates)
+            report.update(alternative=("+" if sign > 0 else "−") + "XYZ"[axis],
+                          alternativeSteepMm2=area)
+        reports.append(report)
     return dict(
         edit=edit,
         parts=reports,

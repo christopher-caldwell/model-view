@@ -48,7 +48,19 @@ export function setupExport(api, current) {
  }
  const chosen=()=>inputs.filter(i=>i.checked).map(i=>i.value)
  const check=find('#checkParts'),results=find('#checkResults')
+ const slice=find('#sliceCheck')
  let scan=0
+ slice.onclick=async()=>{
+  const id=++scan
+  busy=save.disabled=cancel.disabled=find('fieldset').disabled=true
+  results.textContent='Slicing locally in Studio…'
+  try{
+   const result=await api('slice-check',{v:edit,parts:chosen(),profile:profile()})
+   if(id!==scan)return
+   results.textContent=result.plates.map(p=>'Plate '+p.plate+' · '+Math.ceil(p.seconds/60)+' min · '+p.grams+' g · '+(p.supports?'supports used':'no supports used')).join('\n')+'\n'+result.limits
+  }catch(err){results.textContent=err.message}
+  finally{busy=save.disabled=cancel.disabled=find('fieldset').disabled=false;check.disabled=false}
+ }
  check.onclick=async()=>{
   const id=++scan
   check.disabled=true
@@ -61,6 +73,7 @@ export function setupExport(api, current) {
     const warnings=[]
     if(!p.bedContactMm2)warnings.push('No flat bed contact')
     if(p.steepAreaMm2)warnings.push('Review supports for '+p.steepAreaMm2.toPrecision(3)+' mm² of overhang')
+    if(p.alternative)warnings.push('Try '+p.alternative+' down to reduce overhangs')
     return p.part+' · '+(warnings.join('. ')||'No steep overhangs detected')
    }).join('\n')+'\n'+report.limits
   }catch(err){if(id===scan)results.textContent=err.message}
@@ -77,7 +90,7 @@ export function setupExport(api, current) {
   toggle.hidden=inputs.length<2||exact
   list.hidden=exact
   const bambu=format.value==='bambu',p=profile()
-  settings.hidden=!bambu
+  slice.hidden=!bambu;settings.hidden=!bambu
   if(bambu){
    const m=prefs.machines[p.machine]
    summary.textContent=m?[m.model.replace(/^Bambu Lab /,''),m.nozzle+' mm',p.plate,p.process.split(' @')[0],p.filament.split(' @')[0]].filter(Boolean).join(' · '):'Choose printer settings'
@@ -86,6 +99,7 @@ export function setupExport(api, current) {
   if(exact)hint.textContent=multi?'Save all original files unchanged in a ZIP. Numbered filenames keep duplicates separate.':'Save an unchanged copy of the complete imported file, including any original settings.'
   else if(!original.hidden)hint.textContent+=' This creates a new layout. Choose Original file to keep the imported layout and settings.'
   save.disabled=(!count&&!exact)||busy||loading||(bambu&&!Object.values(p).every(Boolean))
+  slice.disabled=save.disabled
   save.textContent=busy?'Saving…':loading?'Loading…':'Save '+(exact?'original':bambu?'project':format.value==='3mf'?'3MF':count>1?'STL files (.zip)':'STL')
   status.textContent=message||(inputs.length||exact?'':'This edit has no printable parts.')
  }
@@ -161,7 +175,7 @@ export function setupExport(api, current) {
  dialog.oncancel=e=>{if(busy)e.preventDefault()}
  cancel.onclick=()=>dialog.close()
  save.onclick=async()=>{
-  if(save.disabled)return
+  if(busy||save.disabled)return
   busy=cancel.disabled=find('fieldset').disabled=true
   refresh()
   try{

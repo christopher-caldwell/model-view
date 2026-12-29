@@ -153,3 +153,21 @@ class TestStudioRoundTrip(TestCase):
                 timeout=90,
             )
             bambu.verify(result, profile, bambu.catalog()[0][profile["machine"]], names)
+
+    def test_disposable_slice(self):
+        from history import Store
+        from uuid import uuid4
+        with TemporaryDirectory() as tmp:
+            store = Store(tmp)
+            try:
+                model = store.bind(str(uuid4()))
+                pair = box()
+                pair["instances"]["second"] = dict(shape="box", origin=[50,0,0], yaw=90)
+                store.save(model, 0, "Fixture", "Pair", b"fixture", json.dumps(pair).encode())
+                before = store.status(model)
+                result = bambu.slice_check(store, model, 1)
+                self.assertCountEqual(result["parts"], ["block", "second"])
+                self.assertTrue(all(p["grams"] > 0 and p["seconds"] > 0 for p in result["plates"]))
+                self.assertEqual(store.status(model), before)
+            finally:
+                store.db.close()

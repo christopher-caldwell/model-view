@@ -11,7 +11,7 @@ python3 smaller-talk/setup.py --prepare-only
 npm run test:prerelease
 ```
 
-Setup builds the viewer and prepares Python 3.12 runtimes with pinned packages. The test first uses the command returned by `doctor` to generate an example. It then runs Python discovery, CLI analysis checks, motion tests and five Chrome suites serially. They exercise standalone inspection, button states, project selection, chat-bound annotations and assemblies. All use synthetic fixtures. The optional Studio test below runs separately. Continuous integration runs these same prerelease commands on Linux. Native macOS menu, draft persistence and divider behavior need a separate Smaller Talk test.
+Setup builds the viewer and prepares Python 3.12 runtimes with pinned packages. The test first uses the command returned by `doctor` to generate an example. It then runs Python discovery, CLI analysis checks, motion tests and six Chrome suites serially. They exercise standalone inspection, button states, project selection, chat-bound annotations, assemblies and temporary inspection tools. All use synthetic fixtures. The optional Studio test below runs separately. Continuous integration runs these same prerelease commands on Linux. Native macOS menu, draft persistence and divider behavior need a separate Smaller Talk test.
 
 The [panel guide](../smaller-talk/README.md) includes checks for an installed manifest. For viewer-only edits, run `npm run build` and reload. Reopen the panel for Python edits. To refresh the CAD pins deliberately, use `uv pip compile --python 3.12 --universal --no-annotate --no-header backend/cad-requirements.in -o backend/cad-requirements.txt` and rerun the full check.
 

@@ -20,6 +20,10 @@ A batch creates one unpublished edit. A failed file rejects the whole batch. The
 
 For a new export, **Check geometry & overhangs** optionally screens the selected parts for mesh errors, flat bed contact and steep downward surfaces. It does not slice, change supports or save an edit.
 
+## Inspect a model
+
+Open the stacked layers button for [experimental inspection tools](docs/inspection.md). Use the version badge for history and visual comparison. Solver results appear only when a review has been generated for that edit.
+
 ## Review an assembly
 
 Ask the agent to position identified parts, or use the [assembly commands](docs/assembly.md). The viewer then offers **Assembly** and **Source layout**. The source geometry and exported orientations stay unchanged. In Smaller Talk, Shift-click two parts in Assembly and choose **Check fit** to inspect the static mesh gap or overlap. The optional analysis runtime is required for this check.

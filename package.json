@@ -9,7 +9,8 @@
     "test:assembly": "node tests/assembly.cjs",
     "test:viewer": "node tests/inspection.cjs",
     "test:release": "node tests/project-picker.cjs",
-    "test:prerelease": "python3 tests/prerelease.py"
+    "test:prerelease": "python3 tests/prerelease.py",
+    "test:review": "node tests/review.cjs"
   },
   "dependencies": {
     "three": "0.188.0"

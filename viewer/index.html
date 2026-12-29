@@ -122,11 +122,48 @@ main.dragging{outline:2px dashed #0c736c;border-radius:18px}
 #layouts button{font-size:12px;padding:3px 10px}
 header{z-index:3}
 header:has(section:not([hidden]))+#layouts{visibility:hidden}
+#viewMenu,#dock{position:fixed;background:#fff;border:1px solid #d4dee7;border-radius:14px;box-shadow:0 6px 24px #20354816;pointer-events:auto;z-index:4;font-size:13px}
+#viewMenu{top:60px;right:12px;width:175px;padding:5px;max-height:calc(100vh - 74px);overflow:auto}
+#viewMenu button,.partList button{display:block;width:100%;border:none;text-align:left}
+#dock{left:50%;bottom:16px;transform:translateX(-50%);width:min(360px,calc(100% - 24px));padding:10px 13px;max-height:50vh;overflow:auto}
+#dock .top,#controls,.segments{display:flex;align-items:center;gap:5px}
+#dock .top{justify-content:space-between;margin-bottom:8px}
+#dock button{font-size:12px;padding:5px 9px}
+#dock #finish{color:#0f766e;border:0;font-weight:600}
+#controls{flex-wrap:wrap;gap:8px}
+#controls select,#controls input[type=search]{width:100%;background:#f1f5f9;border:1px solid #dce5ef;border-radius:7px;padding:7px;font:inherit;color:inherit}
+#controls input[type=range]{min-width:60px;width:80px;flex:1;accent-color:#0f766e;cursor:pointer}
+#controls .segments:only-child,#controls select+.segments{width:100%}
+.segments button{flex:1}
+#readout{margin-top:8px;color:#516477;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+#readout .added{color:#047857;margin-right:12px}
+#readout .removed{color:#be123c}
+.partList{width:100%;max-height:19vh;overflow:auto}
+.partList button{overflow-wrap:anywhere;white-space:normal}
+.inspecting :is(header,footer,#marks,#layouts,#pin,aside){visibility:hidden}
+@media(max-width:440px){nav{gap:2px}nav button.icon{width:27px;height:29px}header{gap:4px;padding:8px}#versions{font-size:12px;padding-inline:6px}}
+#overlayPhoto{position:fixed;inset:10px 10px 170px;width:calc(100% - 20px);height:calc(100% - 180px);object-fit:contain;background:#eef3f7;z-index:3}
+.gradient{border-top:6px solid;border-image:linear-gradient(90deg,#2260dc,#22d5cf,#4bde2e,#e1c520,#dc2525) 1;white-space:pre;margin-top:8px}
+#distance{position:absolute;pointer-events:none;transform:translate(-50%,-50%);background:#0f766e;color:white;padding:4px 8px;border-radius:8px;font-size:12px}
+.inspecting #distance{visibility:hidden}
+#sliceCheck,#checkParts{font-size:12px;padding:5px 8px;margin:5px 0}
+#checkResults:not(:empty){border-radius:8px;background:#f1f5f9;padding:9px;margin-top:6px}
+#modeName{background:transparent;border:none;max-width:75%;font:600 14px -apple-system,sans-serif;color:#20384c;cursor:pointer}
+#modeName:focus-visible{outline:2px solid #0f766e}
+#editActions{display:flex;gap:6px;margin-bottom:6px}
+#editActions button{margin:0;text-align:center}
+#readout .gradient{display:flex;justify-content:space-between}
+#controls .segments+input[type=range]{min-width:94px}
+#controls:has([aria-label="Cut position"]) input,#controls:has([aria-label="Spacing"]) input{flex-basis:100%;order:3}
+#controls:has([aria-label="Cut position"]) button:last-child{margin-left:auto}
+#controls:has([aria-label="Spacing"]) .segments{width:100%}
 </style>
 <header><div><b>Model View</b><small>Local workspace</small></div>
 <button hidden id="versions" aria-expanded="false">Versions</button>
-<nav hidden><button hidden class="icon" id="play" title="Play motion" aria-label="Play motion">▶</button><button class="icon" id="center" title="Center model" aria-label="Center model"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" style="vertical-align:middle"><circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg></button><button class="icon" id="undo" title="Undo edit" aria-label="Undo edit">↶</button><button class="icon" id="redo" title="Redo edit" aria-label="Redo edit">↷</button><button class="icon" id="export" aria-label="Export parts" title="Export parts"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></button></nav>
+<nav hidden><button hidden class="icon" id="play" title="Play motion" aria-label="Play motion">▶</button><button class="icon" id="center" title="Center model" aria-label="Center model"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" style="vertical-align:middle"><circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg></button><button class="icon" id="viewTools" aria-label="View tools" title="View tools" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg></button><button class="icon" id="export" aria-label="Export parts" title="Export parts"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></button></nav>
 <section hidden aria-label="Version history"></section></header>
+<div id="viewMenu" hidden></div>
+<div id="dock" hidden role="region" aria-label="Inspection"><div class="top"><select id="modeName" aria-label="Inspection tool"></select><button id="finish">Done</button></div><div id="controls"></div><div id="readout" role="status"></div></div>
 <div id="layouts" role="group" aria-label="Model layout" hidden>
 <button id="assembled" aria-pressed="true">Assembly</button>
 <button id="sourceLayout" aria-pressed="false">Source layout</button>
@@ -135,7 +172,7 @@ header:has(section:not([hidden]))+#layouts{visibility:hidden}
 <div id="marks"></div><footer><div id="review" hidden><span></span><button class="icon" aria-label="Close annotation">×</button></div><button hidden id="showAll"><span></span>Show all</button><div id="message" role="status"></div>
 <div id="historyActions" hidden><span></span><button id="latest">Show latest</button><button id="restore" class="primary">Restore</button></div>
 <span id="hint" hidden>Click to select · Drag to orbit · Shift-drag to pan</span></footer>
-<div id="pin" hidden></div>
+<div id="distance" hidden></div><div id="pin" hidden></div>
 <aside hidden role="dialog" aria-labelledby="target">
 <div class="row"><strong id="target"></strong><small id="count" hidden></small><label id="picker"><span id="sectionName"></span><select id="scopes" aria-label="Selected section"></select></label></div>
 <div class="row" id="tools"><div class="row" id="visibility" hidden><button id="hidePart">Hide part</button><button id="isolate">Isolate part</button></div><button id="checkPair" hidden>Check fit</button><button id="measure" aria-expanded="false" aria-controls="dimensions">Measure</button></div>
@@ -159,6 +196,7 @@ header:has(section:not([hidden]))+#layouts{visibility:hidden}
 </details>
 <div id="exportParts"></div>
 <button id="checkParts" type="button">Check geometry &amp; overhangs</button>
+<button id="sliceCheck" type="button" hidden>Test slice</button>
 <div id="checkResults" aria-live="polite" style="font-size:13px;white-space:pre-line;line-height:1.5;max-height:22vh;overflow:auto"></div>
 <p id="exportHint">Parts keep their orientation and sit separately at bed level. Check orientation, bed fit and supports in your slicer.</p>
 </fieldset>

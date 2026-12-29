@@ -382,18 +382,46 @@ def serve(store, model, adapter=None, *, browser=True):
                 data = json.loads(self.rfile.read(length))
                 v = data.get("v")
                 if adapter is None and self.path not in (
+                    "/pose-check",
+                    "/reviews",
+                    "/compare",
                     "/scene",
                     "/history",
                     "/export",
+                    "/slice-check",
                     "/preflight",
                     "/printer",
                     "/reveal",
                 ):
                     return self.reply({}, 403)
+                if self.path == "/pose-check":
+                    at = data.get("at")
+                    require(type(v) is int and 0 < v < 2**31 and type(at) in (int, float)
+                            and 0 <= at <= 1e7, "Invalid edit or time")
+                    saved = store.scene(model, v)
+                    require(len(saved["instances"]) == 2 and saved.get("motion") == data.get("motion")
+                            and saved.get("motion"), "Motion has changed. Reopen the check.")
+                    return self.reply(run_check(store, model, "clearance", "--visual", "--at",
+                                                str(at), "--", str(v), *saved["instances"]))
+                if self.path == "/reviews":
+                    from reviews import location
+                    kind = data.get("kind")
+                    if not kind:
+                        return self.reply([k for k in ("stress", "photos") if location(store, model, v, k).is_file()])
+                    path = location(store, model, v, kind)
+                    require(path.is_file() and path.stat().st_size <= 24 << 20, "Review unavailable")
+                    return self.reply(path.read_bytes())
+                if self.path == "/compare":
+                    before = data.get("before")
+                    require(all(type(i) is int and 0 < i < 2**31 for i in (before, v)), "Choose saved edits.")
+                    opts = ["--source"] if data.get("source") else []
+                    return self.reply(run_check(store, model, "compare", str(before), str(v), *opts))
                 if self.path == "/region-at":
                     return self.reply(region_at(store, model, v, data))
                 if self.path == "/check-pair":
                     return self.reply(check_pair(store, model, v, data.get("parts")))
+                if self.path == "/slice-check":
+                    return self.reply(bambu.slice_check(store, model, v, data.get("parts"), data.get("profile")))
                 if self.path == "/preflight":
                     return self.reply(preflight(store, model, v, data.get("parts")))
                 if self.path == "/choose-mesh" and callable(chooser):
@@ -565,6 +593,9 @@ def main():
     mode.add_argument("--reset", action="store_true")
     assembly.add_argument("--preview", action="store_true")
     assembly.add_argument("--note", default="Updated assembly")
+    slicer = sub.add_parser("slice-check")
+    slicer.add_argument("version", type=int)
+    slicer.add_argument("--part", action="append")
     check = sub.add_parser("preflight")
     check.add_argument("version", type=int)
     check.add_argument("--part", action="append")
@@ -583,6 +614,9 @@ def main():
         "--set", type=Path, help="JSON with machine, plate, process and filament"
     )
     printer.add_argument("--list", action="store_true")
+    photos = sub.add_parser("show-photos")
+    photos.add_argument("version", type=int)
+    photos.add_argument("report", type=Path)
     sub.add_parser("history")
     sub.add_parser("init").add_argument(
         "--id", help="Stable project UUID for idempotent binding"
@@ -664,6 +698,9 @@ def main():
         ).fetchone(),
         "Use --model with an existing model ID",
     )
+    if args.action == "show-photos":
+        from reviews import photos
+        return send(photos(store, model, args.version, args.report))
     if args.action == "layout":
         from assembly import inventory
 
@@ -683,6 +720,8 @@ def main():
             changes = json.loads(path.read_text())
             require(isinstance(changes, dict), "Expected an object keyed by part ID.")
         return send(compose(store, model, args.base, changes, args.note, args.preview))
+    if args.action == "slice-check":
+        return send(bambu.slice_check(store, model, args.version, args.part))
     if args.action == "preflight":
         return send(preflight(store, model, args.version, args.part))
     if args.action == "original":

@@ -40,9 +40,15 @@ def pose(scene, part, t=0):
     drive = scene.get("motion", {}).get(part)
     if t and drive:
         axis = np.array(drive["axis"])
-        spin = Rotation.from_rotvec(
-            axis / np.linalg.norm(axis) * 2 * np.pi * t * drive["rpm"] / 60
-        ).as_matrix()
+        if "travelMm" in drive:
+            fraction = 1 - abs((t / drive["seconds"]) % 2 - 1)
+            origin = origin + rotation @ (axis / np.linalg.norm(axis)) * fraction * drive["travelMm"]
+            return np.column_stack((rotation, origin))
+        if "angleDeg" in drive:
+            angle = math.radians(drive["angleDeg"]) * (1 - abs((t / drive["seconds"]) % 2 - 1))
+        else:
+            angle = 2 * np.pi * t * drive["rpm"] / 60
+        spin = Rotation.from_rotvec(axis / np.linalg.norm(axis) * angle).as_matrix()
         origin = origin + rotation @ (np.eye(3) - spin) @ drive["pivot"]
         rotation = rotation @ spin
     return np.column_stack((rotation, origin))
@@ -180,17 +186,18 @@ def geometry(scene, part):
     speed = 0
     if drive:
         axis = np.array(drive["axis"])
+        if "travelMm" in drive:
+            return model, solid, drive["travelMm"] / drive["seconds"]
         radial = np.cross(vertices - drive["pivot"], axis / np.linalg.norm(axis))
         speed = (
             float(np.max(np.linalg.norm(radial, axis=1)))
-            * abs(drive["rpm"])
-            * math.pi
-            / 30
+            * (abs(math.radians(drive["angleDeg"])) / drive["seconds"]
+               if "angleDeg" in drive else abs(drive["rpm"]) * math.pi / 30)
         )
     return model, solid, speed
 
 
-def clearance(scene, a, b, seconds=0, samples=1, *, visual=False):
+def clearance(scene, a, b, seconds=0, samples=1, *, visual=False, at=0):
     import fcl
 
     require(a != b, "Select two distinct instances")
@@ -203,11 +210,12 @@ def clearance(scene, a, b, seconds=0, samples=1, *, visual=False):
         "Specify both duration and sample count",
     )
     require(not visual or not seconds, "Visual checks require a static pose.")
+    require(0 <= at <= 1e7 and not (at and seconds), "Choose one pose or a sweep")
     left, right = geometry(scene, a), geometry(scene, b)
     solids = left[1] is not None and right[1] is not None
     require(not seconds or left[2] + right[2] > 0, "No moving part in pair")
     rows = []
-    for t in np.linspace(0, seconds, samples):
+    for t in np.linspace(at, at + seconds, samples):
         transforms = [pose(scene, p, float(t)) for p in (a, b)]
         objects = [
             fcl.CollisionObject(g[0], fcl.Transform(m[:, :3].copy(), m[:, 3].copy()))
@@ -276,6 +284,10 @@ def main():
     p.add_argument("--store", type=Path, required=True)
     p.add_argument("--model", required=True)
     sub = p.add_subparsers(dest="action", required=True)
+    diff = sub.add_parser("compare")
+    diff.add_argument("scene")
+    diff.add_argument("candidate")
+    diff.add_argument("--source", action="store_true")
     r = sub.add_parser("regions")
     r.add_argument("scene")
     r.add_argument("part")
@@ -296,12 +308,14 @@ def main():
     c.add_argument("first")
     c.add_argument("second")
     c.add_argument("--visual", action="store_true")
+    c.add_argument("--at", type=float, default=0)
     c.add_argument("--seconds", type=float, default=0)
     c.add_argument("--samples", type=int, default=1)
     f = sub.add_parser("stress")
     f.add_argument("scene")
     f.add_argument("part")
     f.add_argument("spec")
+    f.add_argument("--visual", action="store_true")
     a = p.parse_args()
     store = Store.__new__(Store)
     store.folder = a.store.resolve()
@@ -310,7 +324,10 @@ def main():
     )
     store.db.row_factory = sqlite3.Row
     scene = load(store, a.model, a.scene)
-    if a.action == "regions":
+    if a.action == "compare":
+        from comparison import difference
+        result = difference(scene, load(store, a.model, a.candidate), a.source)
+    elif a.action == "regions":
         from regions import inspect
 
         require(a.part in scene["instances"], "Unknown part")
@@ -318,10 +335,16 @@ def main():
     elif a.action == "stress":
         from elasticity import solve
 
-        result = solve(scene, a.part, read(a.spec))
+        require(not a.visual or a.scene.isdecimal(), "Use a saved edit for a visual study")
+        result = solve(scene, a.part, read(a.spec), visual=a.visual)
+        if a.visual:
+            from reviews import save
+            save(store, a.model, int(a.scene), "stress", result)
+            result.pop("surface")
+            result["viewer"] = "View tools → Stress"
     elif a.action == "clearance":
         result = clearance(
-            scene, a.first, a.second, a.seconds, a.samples, visual=a.visual
+            scene, a.first, a.second, a.seconds, a.samples, visual=a.visual, at=a.at
         )
     elif a.action == "verify":
         candidate = load(store, a.model, a.candidate)

@@ -33,6 +33,20 @@ def validate_motion(motion, instances):
         "Expected moving instance IDs",
     )
     for name, spec in motion.items():
+        if isinstance(spec, dict) and "angleDeg" in spec:
+            require(name in instances and set(spec) == {"axis", "pivot", "angleDeg", "seconds"}
+                    and vector(spec["axis"]) and math.hypot(*spec["axis"]) > 1e-9 and vector(spec["pivot"])
+                    and finite(spec["angleDeg"]) and 0 < abs(spec["angleDeg"]) <= 360
+                    and finite(spec["seconds"]) and .1 <= spec["seconds"] <= 600,
+                    "Invalid hinge axis, pivot, angle or duration")
+            continue
+        if isinstance(spec, dict) and "travelMm" in spec:
+            require(name in instances and set(spec) == {"axis", "travelMm", "seconds"}
+                    and vector(spec["axis"]) and math.hypot(*spec["axis"]) > 1e-9
+                    and finite(spec["travelMm"]) and 0 < spec["travelMm"] <= 10000
+                    and finite(spec["seconds"]) and .1 <= spec["seconds"] <= 600,
+                    "Invalid slide axis, travel or duration")
+            continue
         require(
             name in instances
             and isinstance(spec, dict)

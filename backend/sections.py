@@ -118,7 +118,7 @@ def enrich(scene):
         drives = [
             spec
             for part, spec in scene.get("motion", {}).items()
-            if scene["instances"][part]["shape"] == shape
+            if "pivot" in spec and scene["instances"][part]["shape"] == shape
         ]
         sections = []
         if drives and all(

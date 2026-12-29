@@ -17,3 +17,23 @@ for (const axis of [[1,0,0],[0,0,1],[1,2,3]]) {
  assert(root.localToWorld(point.clone()).distanceTo(initial)<1e-8)
 }
 console.log('Off-center pivots, nonvertical axes, inverse picks and 1000 turns passed')
+
+{
+ const group=new Group()
+ group.rotation.z=Math.PI/2
+ group.position.set(3,4,5)
+ group.updateMatrix()
+ const slide=rotor(group,{axis:[2,0,0],travelMm:12,seconds:3})
+ for(const [t,y] of [[0,4],[1.5,10],[3,16],[4.5,10],[6,4]]){
+  slide(t)
+  assert(group.position.distanceTo(new Vector3(3,y,5))<1e-7)
+ }
+}
+{
+ const group=new Group()
+ const hinge=rotor(group,{axis:[0,0,1],pivot:[1,0,0],angleDeg:90,seconds:2})
+ hinge(2)
+ assert(group.localToWorld(new Vector3(2,0,0)).distanceTo(new Vector3(1,1,0))<1e-7)
+ hinge(4)
+ assert(group.localToWorld(new Vector3(2,0,0)).distanceTo(new Vector3(2,0,0))<1e-7)
+}

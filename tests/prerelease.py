@@ -40,7 +40,7 @@ def main():
     run(PYTHON, "tests/check_installed.py", "backend/model.py")
     del os.environ["PYTHONPATH"]
     run("node", "tests/test_motion.mjs")
-    for suite in ("viewer", "buttons", "release", "panel", "assembly"):
+    for suite in ("viewer", "buttons", "release", "panel", "assembly", "review"):
         run("npm", "run", "test:" + suite)
 
 

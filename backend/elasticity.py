@@ -11,7 +11,7 @@ from scipy.sparse.linalg import MatrixRankWarning, spsolve
 from history import finite, require, vector
 
 
-def solve(scene, part, spec):
+def solve(scene, part, spec, *, visual=False):
     shape = scene["instances"][part]["shape"]
     faces = scene["shapes"][shape]
     E, nu = spec["youngMPa"], spec["poisson"]
@@ -139,7 +139,22 @@ def solve(scene, part, spec):
         + 3 * np.sum(stress[:, 3:] ** 2, axis=1)
     )
     displacement = np.linalg.norm(u.reshape(-1, 3), axis=1)
+    surface = {}
+    if visual:
+        # Stress is constant per tetrahedron. Retain the element behind each boundary triangle.
+        owner = {tuple(sorted(f)): i for i, f in enumerate(boundary)}
+        values = np.full(len(boundary), np.nan)
+        for index, cell in enumerate(cells):
+            for j in range(4):
+                k = owner.get(tuple(sorted((*cell[:j], *cell[j+1:]))))
+                if k is not None:
+                    values[k] = vm[index]
+        require(np.isfinite(values).all(), "Missing boundary stress")
+        surface["surface"] = dict(points=x.tolist(), indices=boundary.tolist(),
+                                  stress=values.tolist(), displacements=u.reshape(-1, 3).tolist(),
+                                  labels=labels.tolist())
     return dict(
+        **surface,
         method="Linear static tetrahedra, fixed support, isotropic material",
         inputs=spec,
         part=part,

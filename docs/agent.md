@@ -88,3 +88,14 @@ Example for one shape with named faces
                 "lip":{"label":"Top lip","parent":"collar","faces":["top"]}}}
 
 For the original bearing mount sources that predate this map, import bearing_features from export_scene and add features=bearing_features to the export call. That adapter is specific to the original bearing mount. Adapt the map when dimensions, hole patterns or geometry change and verify every mapped surface. Do not reuse it for unrelated designs.
+
+## Optional viewer evidence on the inspection branch
+
+Use the attached model prefix for these operations. A visual study is opt-in. Never create evidence merely to populate the menu.
+
+- For a requested local stress visualization, append `--visual` to `analyze stress N PART load.json` after checking the load case and convergence. The latest visual study for this saved edit replaces the preceding visualization. The command returns a compact summary. The display includes surface stresses, load and clamp regions and exaggerated deformation. State the study assumptions and limitations.
+- For in-pane reference review, generate the input with `scene N > candidate.json` and use that exact file for the photo fit or comparison. Run `show-photos N OUTPUT/report.json`. It verifies the scene and overlay hashes, then stores the overlay images locally with that edit. This replaces the previous photo review for the edit. Only do so when the user requests this display. The full paired report stays in OUTPUT.
+- Motion can also use a slide such as `{"axis":[1,0,0],"travelMm":12,"seconds":2}` or a hinge such as `{"axis":[0,0,1],"pivot":[0,0,0],"angleDeg":90,"seconds":2}`. Supply a map keyed by instance ID as for rotors. Axes and pivots are part-local. Seconds is the outward stroke duration, followed by an equal return interval. Use `analyze clearance N FIRST SECOND --at 0.5` for an instant in seconds or the existing sweep for a sampled range. These are prescribed poses and do not simulate contact.
+- Use `slice-check N [--part ID]` only for requested temporary Bambu Studio checks. Report the actual preset limitations. Do not treat absence of generated support as proof that none is needed.
+
+See [inspection](inspection.md) for scope, interaction and interpretation.

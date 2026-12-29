@@ -1,3 +1,4 @@
+import {inspection} from './inspect.mjs'
 import {setupExport} from './export.mjs'
 import {rotor} from './motion.mjs'
 import {componentColors} from './appearance.mjs'
@@ -6,7 +7,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 
 const $=s=>document.querySelector(s), scene=new T.Scene(),cam=new T.OrthographicCamera(-70,70,70,-70,1,800)
 cam.up.set(0,0,1);cam.position.set(89,-165,162)
-const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
+const renderer=new T.WebGLRenderer({alpha:true,antialias:true,stencil:true})
 renderer.setPixelRatio(Math.min(devicePixelRatio,2))
 const canvas=document.body.appendChild(renderer.domElement),orbit=new OrbitControls(cam,canvas)
 orbit.target.set(0,0,5);orbit.enablePan=true;orbit.screenSpacePanning=true;orbit.minZoom=.45;orbit.maxZoom=8;orbit.update()
@@ -16,6 +17,21 @@ for(const [x,y,z,i] of [[-70,-60,110,2.1],[80,50,55,1.1]]){
 }
 const faces=[], ray=new T.Raycaster(), geometries=new Map(), markers=new T.Group()
 scene.add(markers)
+const ruler=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),new T.Vector3()]),new T.LineBasicMaterial({color:0x0f766e,depthTest:false,transparent:true}))
+ruler.frustumCulled=false;ruler.renderOrder=12
+scene.add(ruler)
+function drawDistance(){
+ const tag=$('#distance')
+ ruler.visible=!$('#dimensions').hidden&&selected.length>1&&!document.body.classList.contains('inspecting')
+ tag.hidden=!ruler.visible
+ if(!ruler.visible)return
+ const [a,b]=selected.slice(-2).map(anchor)
+ ruler.geometry.setFromPoints([a,b])
+ tag.textContent=(elapsed?'Shown · ':'')+a.distanceTo(b).toFixed(2)+' mm'
+ const mid=a.lerp(b,.5).project(cam)
+ tag.style.left=(mid.x+1)*innerWidth/2+'px'
+ tag.style.top=(1-mid.y)*innerHeight/2+'px'
+}
 const assembly=new T.Group()
 scene.add(assembly)
 let prefix='',span=68,center=new T.Vector3(),viewed=0,head=0,rows=[],modelId,standalone=true,sequence=0
@@ -283,12 +299,13 @@ async function inspect(item,draft){
  }
 }
 async function readMarks(){
+ if(inspector.active())return
  if(standalone||!viewed||reading||pending||changing||dragging)return
  reading=true
  try{
   const next=queued||await api('marks',{serial})
   if(next.serial===serial)return
-  if(pending||changing||dragging){queued=next;return}
+  if(inspector.active()||pending||changing||dragging){queued=next;return}
   queued=null
   serial=next.serial;drafts=next.notes
   if(review?.draft){
@@ -319,7 +336,7 @@ function render(){
   m.material.color.set(chosen?0x00b8a8:ref(d,'part')===hover?.ref?0x7adcd4:d.color)
  }
  markers.children.forEach(m=>m.scale.setScalar(5*(cam.top-cam.bottom)/innerHeight/cam.zoom))
- renderer.render(scene,cam);placeMarks();positionEditor()
+ drawDistance();renderer.render(scene,cam);placeMarks();positionEditor()
 }
 function resize(){
  const h=Math.max(span*1.1,span*innerHeight/innerWidth),w=h*innerWidth/innerHeight
@@ -514,7 +531,7 @@ function measurements(){
  const lines=[(placements?(layout==='assembly'?'Assembly':'Source layout'):'Rest pose')+' · approximate mm','X '+size[0]+'   Y '+size[1]+'   Z '+size[2]]
  if(selected.length>=2){
   const [a,b]=selected.slice(-2).map(p=>new T.Vector3().fromArray(p.assemblyMm))
-  lines.push('Last two points · '+a.distanceTo(b).toFixed(2)+' mm')
+  lines.push((elapsed?'At rest · ':'Last two points · ')+a.distanceTo(b).toFixed(2)+' mm')
  }else lines.push('Shift-click a second point for distance')
  panel.textContent=lines.join('\n')
  if(!importInfo||selected.length!==1||pick.scope==='assembly')return
@@ -534,7 +551,7 @@ function measurements(){
 }
 $('#measure').onclick=()=>{
  $('#dimensions').hidden=!$('#dimensions').hidden
- measurements();positionEditor()
+ measurements();render()
 }
 function update(message,scopeChanged=false){
  resetPair()
@@ -581,7 +598,7 @@ canvas.onpointerdown=e=>{
 }
 canvas.onpointermove=e=>{
  if(e.buttons){if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)down=null;return}
- if(frame)return
+ if(frame||inspector.active())return
  hover=note.value.trim()&&!e.shiftKey&&!e.metaKey?null:hit(e)
  if(standalone)$('#hint').textContent=hover?partName(hover):'Hover to identify · Drag to orbit · Shift-drag to pan'
  canvas.style.cursor=hover&&!standalone?'pointer':'grab';render()
@@ -592,7 +609,7 @@ function endGesture(){
 }
 canvas.onpointercancel=endGesture
 canvas.onpointerup=e=>{
- if(!standalone&&viewed&&down&&e.button===0){
+ if(!inspector.active()&&!standalone&&viewed&&down&&e.button===0){
   const pick=hit(e)
   if(pick)pause()
   choose(pick,down[2]||e.shiftKey||e.metaKey)
@@ -605,13 +622,29 @@ $('#center').onclick=()=>{
  orbit.update();render()
 }
 $('#clear').onclick=()=>choose(null,false,true)
+const edits=document.createElement('div')
+edits.id='editActions'
+for(const [id,text] of [['undo','Undo'],['redo','Redo']]){
+ const button=document.createElement('button')
+ button.id=id;button.textContent=text;edits.append(button)
+}
+$('section').append(edits)
+const inspector=inspection({scene,cam,orbit,renderer,render,api,
+ state:()=>({assembly,markers,evidence,parts,rows,v:viewed,source:layout==='source'&&!!placements,motion:drives.length?motion:null}),
+ prepare:()=>{
+  if(pending||changing||saving)return false
+  closeMenu();pause();hover=null;markers.visible=evidence.visible=false
+  return true
+ }
+})
 const menu=$('section'),versions=$('#versions'),msg=$('#message')
 function closeMenu(){menu.hidden=true;versions.setAttribute('aria-expanded','false')}
 versions.onclick=()=>{
+ inspector.hide()
  menu.hidden=!menu.hidden
  versions.setAttribute('aria-expanded',String(!menu.hidden))
 }
-onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing&&!$('#exportDialog').open){if(!menu.hidden)closeMenu();else choose(null,false,true)}}
+onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing&&!$('#exportDialog').open){if(inspector.active())inspector.close();else if(!inspector.menu.hidden)inspector.hide();else if(!menu.hidden)closeMenu();else choose(null,false,true)}}
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('header'))closeMenu()})
 async function api(route,data={}){
  const resp=await fetch('/'+route,{method:'POST',headers:{'X-Panel':panel,'Content-Type':'application/json'},body:JSON.stringify(data)})
@@ -642,11 +675,18 @@ function labels(){
  $('#historyActions span').textContent='Viewing '+badge(viewed)
  $('#latest').textContent='Back to current'
  $('#restore').textContent='Restore'
- menu.replaceChildren()
+ menu.replaceChildren(edits)
+ edits.hidden=standalone||rows.length<2
  const ctx=document.createElement('button')
  ctx.textContent='Add model context to draft'
  ctx.onclick=()=>attach(ctx,[])
  if(!standalone)menu.append(ctx)
+ if(rows.length>1){
+  const compare=document.createElement('button')
+  compare.textContent='Compare edits'
+  compare.onclick=()=>inspector.open('Compare')
+  menu.append(compare)
+ }
  for(const id of ['#undo','#redo','#restore'])$(id).hidden=standalone
  function heading(text){
   const h=document.createElement('h3');h.textContent=text;menu.append(h)
@@ -693,7 +733,7 @@ async function show(v,keepView=false){
 }
 let polling=false,changing=false
 async function poll(force=false){
- if(polling||pending||changing)return
+ if(inspector.active()||polling||pending||changing)return
  polling=true
  const seq=sequence
  try{
@@ -711,7 +751,7 @@ async function poll(force=false){
    $('main p').textContent='Drop STL or 3MF files here, or choose files. STL dimensions use millimeters.'
    $('#hint').textContent='Hover to identify · Drag to orbit · Shift-drag to pan'
   }
-  if(dragging)return
+  if(dragging||inspector.active())return
   const follow=force||!viewed||(head===viewed&&!selected.length&&!review)
   const changed=head!==next.head
   if(viewed&&viewed===next.head&&!changed&&state.motionStamp!==next.motionStamp){
