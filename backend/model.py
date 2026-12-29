@@ -21,6 +21,33 @@ def send(msg):
     print(json.dumps(msg, ensure_ascii=False), flush=True)
 
 
+def doctor():
+    """Probe optional tools only on demand, without opening a design."""
+    cad = os.environ.get("MODEL_VIEW_CAD_PYTHON") or str(
+        HERE.parent / ".venv-mv-cad/bin/python"
+    )
+    analysis = os.environ.get("MODEL_VIEW_ANALYSIS_PYTHON") or sys.executable
+
+    def probe(python, check):
+        try:
+            result = subprocess.run(
+                [python, "-I", "-c", check], capture_output=True, timeout=120
+            )
+            return result.returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    return dict(
+        viewer=(VIEWER / "app.js").is_file(),
+        analysis=probe(analysis, "import numpy, scipy.sparse, fcl, manifold3d, meshpy.tet"),
+        references=probe(analysis, "import cv2, pillow_heif, PIL.Image, scipy.optimize"),
+        cad=probe(cad, "from build123d import Box; assert Box(1,1,1).is_valid"),
+        cadCommand=shlex.join(["env", "PYTHONPATH=" + str(HERE), cad]),
+        example=str(HERE.parent / "examples/bearing_mount.py"),
+        guide=str(HERE.parent / "docs/agent.md"),
+    )
+
+
 def resolve_mark(store, model, key, number):
     # Only replay a local selection against its own immutable mesh.
     try:
@@ -522,6 +549,9 @@ def main():
     parser.add_argument("--store", type=Path, default=DEFAULT)
     parser.add_argument("--model")
     sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("doctor", help="Check installed tools without opening a design").add_argument(
+        "--strict", action="store_true", help="Fail if a modeling runtime is unavailable"
+    )
     sub.add_parser("import").add_argument("file", type=Path, nargs="+")
     sub.add_parser(
         "layout", help="List local bounds and placement of each part"
@@ -584,6 +614,12 @@ def main():
         if action == "restore":
             subp.add_argument("--base", required=True, type=int)
     args = parser.parse_args()
+    if args.action == "doctor":
+        report = doctor()
+        send(report)
+        if args.strict and not all(report[k] for k in ("viewer", "cad", "analysis", "references")):
+            raise SystemExit(1)
+        return
     if args.action == "printer":
         if args.set:
             bambu.remember("bambu", json.loads(args.set.read_text()))
