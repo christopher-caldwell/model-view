@@ -9,7 +9,7 @@ from importing import ingest, ingest_many, MAX_FILE, MAX_FILES
 from urllib.parse import unquote
 import bambu
 from printing import export, preflight
-from history import Store, require, surface_labels
+from history import Store, require, surface_labels, vector, identifier
 
 HERE = Path(__file__).resolve().parent
 VIEWER = HERE.parent / "viewer"
@@ -142,6 +142,33 @@ def check_pair(store, model, v, parts):
         "assembly" in scene and all(p in scene["instances"] for p in parts),
         "Choose parts in the assembled view.",
     )
+    return run_check(store, model, "clearance", "--visual", "--", str(v), *parts)
+
+
+def region_at(store, model, v, data):
+    part, face, point = data.get("part"), data.get("face"), data.get("point")
+    require(
+        type(v) is int
+        and v > 0
+        and identifier(part)
+        and identifier(face)
+        and vector(point),
+        "Select a mesh point.",
+    )
+    return run_check(
+        store,
+        model,
+        "regions",
+        "--face=" + face,
+        "--at",
+        *(f"{x:.10f}" for x in point),
+        "--",
+        str(v),
+        part,
+    )
+
+
+def run_check(store, model, *args):
     python = os.environ.get("MODEL_VIEW_ANALYSIS_PYTHON") or sys.executable
     try:
         task = subprocess.run(
@@ -152,11 +179,7 @@ def check_pair(store, model, v, parts):
                 str(store.folder),
                 "--model",
                 model,
-                "clearance",
-                "--visual",
-                "--",
-                str(v),
-                *parts,
+                *args,
             ],
             timeout=30,
             capture_output=True,
@@ -316,6 +339,8 @@ def serve(store, model, adapter=None, *, browser=True):
                     "/reveal",
                 ):
                     return self.reply({}, 403)
+                if self.path == "/region-at":
+                    return self.reply(region_at(store, model, v, data))
                 if self.path == "/check-pair":
                     return self.reply(check_pair(store, model, v, data.get("parts")))
                 if self.path == "/preflight":

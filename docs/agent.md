@@ -8,6 +8,12 @@ When asked to import an existing STL or 3MF into an empty design, run `import "p
 
 Imported edits have a JSON manifest as their source. Use `original N --output copy.3mf` (use `copy.zip` for multiple files) only when an exact copy is requested. For requested checks use `preflight N [--part ID]`. It estimates steep downward area and bed contact in export orientation. It cannot resolve bridges, material behavior or support requirements. Report uncertainty and leave settings unchanged.
 
+## Inspecting an imported surface
+
+For requested measurements or placement evidence, use `analyze regions N PART` to list the 12 largest connected patches by area. Use `--limit 1` through `--limit 100` for a different bound. For a pin, pass the exact instance ID, edit, `--face SURFACE --at X Y Z` using the selection’s `surface` and `localMm`. This looks up even small patches omitted from the inventory. A shared edge can return several matches. Ask for a point inside a surface if the result is ambiguous or off mesh. Never project a pin onto a nearby part.
+
+A plane reports a representative point, normal and area. A cylindrical wall reports an estimated diameter, span, axis and midpoint. Local coordinates are for placement anchors. Rest coordinates follow the current assembly when present. Winding depends on the input mesh. A cylinder does not prove a through hole, shaft or intended joint. Coarse, blended, partial and irregular patches may be unclassified. Results belong to this scene digest and edit only. Never substitute a region for the user's selected scope. The panel's **Measure** action checks the surface at one pin without changing the selection or saving an edit.
+
 ## Assembly requests
 
 Only assemble on request. Run `layout N` to inspect instance IDs and bounds. Use [the placement guide](assembly.md) for absolute XYZ rotations and local anchor matches. Run `compose --base N --file poses.json --preview`, verify the intended parts and placements, then omit `--preview` to save one reversible edit. Check the returned layout. Do not rebuild the meshes, change the manufacturing layout or publish. Ask about ambiguous orientations or missing mating information. Matches resolve once and do not constrain future edits.

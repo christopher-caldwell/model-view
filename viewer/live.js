@@ -493,7 +493,9 @@ checkPair.onclick=async()=>{
  }catch(err){if(id===checkSequence)pairResult.textContent=err.message}
  finally{if(id===checkSequence){checkPair.disabled=false;render()}}
 }
+let measurementRequest=0
 function measurements(){
+ const request=++measurementRequest
  const panel=$('#dimensions')
  if(!selected.length)panel.hidden=true
  $('#measure').setAttribute('aria-expanded',String(!panel.hidden))
@@ -515,6 +517,20 @@ function measurements(){
   lines.push('Last two points · '+a.distanceTo(b).toFixed(2)+' mm')
  }else lines.push('Shift-click a second point for distance')
  panel.textContent=lines.join('\n')
+ if(!importInfo||selected.length!==1||pick.scope==='assembly')return
+ const show=text=>{
+  if(request!==measurementRequest||panel.hidden)return
+  panel.textContent=lines.concat(text).join('\n')
+  positionEditor()
+ }
+ show('Checking surface…')
+ api('region-at',{v:viewed,part,face:pick.surface,point:pick.localMm}).then(result=>{
+  if(result.match==='ambiguous')return show('At an edge · pick farther inside a surface')
+  const region=result.regions[0]
+  if(region?.kind==='cylinder')show('At pin · cylinder ≈ Ø'+region.diameterMm.toFixed(2)+' mm')
+  else if(region?.kind==='plane')show('At pin · flat area ≈ '+region.areaMm2.toFixed(2)+' mm²')
+  else show('Surface at pin unclassified')
+ }).catch(()=>show('Surface check unavailable'))
 }
 $('#measure').onclick=()=>{
  $('#dimensions').hidden=!$('#dimensions').hidden

@@ -55,6 +55,8 @@ async function test(){
   await page.click('#measure')
   const dimensions=()=>page.innerText('#dimensions')
   assert.match(await dimensions(),/Assembly/)
+  await page.locator('#dimensions').filter({hasText:'At pin'}).waitFor()
+  const reported=await dimensions()
   await page.click('#sourceLayout')
   assert.equal(await page.inputValue('#comment'),'Inspect this surface')
   assert.match(await dimensions(),/Source layout/)
@@ -63,6 +65,11 @@ async function test(){
   const event=await next()
   const packet=JSON.parse(fs.readFileSync(path.resolve(dir,event.text.split('"')[1])))
   const pick=packet.picks[0]
+  const lookup=cli('analyze','regions','2','2-roller','--face',pick.surface,'--at',...pick.localMm.map(String))
+  assert.equal(lookup.match,'unique')
+  const region=lookup.regions[0]
+  assert(reported.includes((region.diameterMm??region.areaMm2).toFixed(2)))
+  assert.equal(cli('history').head,2)
   assert.equal(pick.layout,'source')
   assert.equal(pick.shape,'2-roller')
   assert(Math.abs(pick.assembledMm[2]-(24-pick.localMm[0]))<0.002)

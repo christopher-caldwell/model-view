@@ -276,6 +276,12 @@ def main():
     p.add_argument("--store", type=Path, required=True)
     p.add_argument("--model", required=True)
     sub = p.add_subparsers(dest="action", required=True)
+    r = sub.add_parser("regions")
+    r.add_argument("scene")
+    r.add_argument("part")
+    r.add_argument("--at", nargs=3, type=float)
+    r.add_argument("--face")
+    r.add_argument("--limit", type=int, default=12)
     v = sub.add_parser("verify")
     v.add_argument("scene")
     v.add_argument("candidate")
@@ -304,7 +310,12 @@ def main():
     )
     store.db.row_factory = sqlite3.Row
     scene = load(store, a.model, a.scene)
-    if a.action == "stress":
+    if a.action == "regions":
+        from regions import inspect
+
+        require(a.part in scene["instances"], "Unknown part")
+        result = inspect(scene, a.part, pose(scene, a.part), a.at, a.face, a.limit)
+    elif a.action == "stress":
         from elasticity import solve
 
         result = solve(scene, a.part, read(a.spec))
